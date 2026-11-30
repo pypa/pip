@@ -1,0 +1,1 @@
+Reject wheels whose METADATA or WHEEL file decompresses to more than 10 MiB instead of reading the whole file into memory.

@@ -11,6 +11,12 @@ from pip._internal.exceptions import UnsupportedWheel
 
 VERSION_COMPATIBLE = (1, 0)
 
+# Upper bound on the decompressed size of wheel metadata files (WHEEL,
+# METADATA) read into memory. Real-world metadata is far smaller; anything
+# larger is rejected before decompression so a highly compressible wheel
+# cannot force pip to allocate memory far beyond the wheel's own size.
+MAX_WHEEL_METADATA_SIZE = 10 * 1024 * 1024  # 10 MiB
+
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +72,12 @@ def wheel_dist_info_dir(source: ZipFile, name: str) -> str:
 
 def read_wheel_metadata_file(source: ZipFile, path: str) -> bytes:
     try:
+        info = source.getinfo(path)
+        if info.file_size > MAX_WHEEL_METADATA_SIZE:
+            raise UnsupportedWheel(
+                f"{path!r} is too large ({info.file_size} bytes decompressed, "
+                f"limit is {MAX_WHEEL_METADATA_SIZE} bytes)"
+            )
         return source.read(path)
         # BadZipFile for general corruption, KeyError for missing entry,
         # and RuntimeError for password-protected files

@@ -50,7 +50,7 @@ from pip._internal.utils.unpacking import (
     set_extracted_file_to_default_mode_plus_executable,
     zip_item_is_executable,
 )
-from pip._internal.utils.wheel import parse_wheel
+from pip._internal.utils.wheel import parse_wheel, read_wheel_metadata_file
 
 
 class File(Protocol):
@@ -501,7 +501,9 @@ def _write_recovery_record(wheel_zip: ZipFile, record: _WheelInstallRecord) -> N
     ensure_dir(dest_info_dir)
     metadata_path = os.path.join(dest_info_dir, "METADATA")
     with _generate_file(metadata_path, file_mode) as metadata_file:
-        metadata_file.write(wheel_zip.read(f"{info_dir}/METADATA"))
+        metadata_file.write(
+            read_wheel_metadata_file(wheel_zip, f"{info_dir}/METADATA")
+        )
     recovery_paths.add(_fs_to_record_path(metadata_path, lib_dir))
 
     # Uninstall must not infer wrappers that were never generated.
