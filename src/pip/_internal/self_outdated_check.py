@@ -229,12 +229,8 @@ def pip_self_version_check_fetch(
     Pair with :func:`pip_self_version_check_emit`, which displays the prompt
     after the command body runs.
     """
-    if running_under_zipapp():
-        # Use the running pip's version; environment scans target the installed
-        # pip, not the zipapp. Skip checks that don't apply to zipapps.
-        local_version = parse_version(__version__)
-        installed_by_pip = True
-    else:
+    installed_dist = None
+    if not running_under_zipapp():
         installed_dist = get_default_environment().get_distribution("pip")
         if not installed_dist:
             return None
@@ -242,9 +238,6 @@ def pip_self_version_check_fetch(
             check_externally_managed()
         except ExternallyManagedEnvironment:
             return None
-
-        local_version = installed_dist.version
-        installed_by_pip = installed_dist.installer == "pip"
 
     state = SelfCheckState(cache_dir=options.cache_dir)
     current_time = datetime.datetime.now(datetime.timezone.utc)
@@ -256,11 +249,19 @@ def pip_self_version_check_fetch(
             return None
         state.set(remote_version_str, current_time)
 
+    if installed_dist is None:
+        # A zipapp has no distribution metadata for the running pip.
+        local_version = parse_version(__version__)
+        installed_by_pip = True
+    else:
+        local_version = installed_dist.version
+        installed_by_pip = installed_dist.installer == "pip"
+
     return _compute_upgrade_prompt(
         local_version=local_version,
         remote_version_str=remote_version_str,
         installed_by_pip=installed_by_pip,
-        show_upgrade_hint=not running_under_zipapp(),
+        show_upgrade_hint=installed_dist is not None,
     )
 
 
