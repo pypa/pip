@@ -1,0 +1,1 @@
+Parse link hashes only from the URL fragment, not from the query string.

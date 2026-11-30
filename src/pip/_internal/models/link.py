@@ -110,8 +110,15 @@ class LinkHash:
     @classmethod
     @functools.cache
     def find_hash_url_fragment(cls, url: str) -> LinkHash | None:
-        """Search a string for a checksum algorithm name and encoded output value."""
-        match = cls._hash_url_fragment_re.search(url)
+        """Search a string for a checksum algorithm name and encoded output value.
+
+        Only the URL fragment is searched, so a query-string parameter named
+        after a hash algorithm is not mistaken for an embedded hash. This
+        matches `_clean_link()`, which also reads hashes from the fragment
+        only.
+        """
+        fragment = urllib.parse.urlsplit(url).fragment
+        match = cls._hash_url_fragment_re.search(f"#{fragment}")
         if match is None:
             return None
         name, value = match.groups()
