@@ -229,18 +229,19 @@ def pip_self_version_check_fetch(
     Pair with :func:`pip_self_version_check_emit`, which displays the prompt
     after the command body runs.
     """
+    try:
+        check_externally_managed()
+    except ExternallyManagedEnvironment:
+        return None
+
     if running_under_zipapp():
         # Use the running pip's version; environment scans target the installed
-        # pip, not the zipapp. Skip checks that don't apply to zipapps.
+        # pip, not the zipapp.
         local_version = parse_version(__version__)
         installed_by_pip = True
     else:
         installed_dist = get_default_environment().get_distribution("pip")
         if not installed_dist:
-            return None
-        try:
-            check_externally_managed()
-        except ExternallyManagedEnvironment:
             return None
 
         local_version = installed_dist.version
