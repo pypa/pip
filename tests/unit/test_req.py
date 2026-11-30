@@ -845,10 +845,17 @@ class TestInstallRequirement:
         err_msg = e.value.args[0]
         assert err_msg.startswith(f"Invalid requirement: '{test_name}'")
 
-    def test_requirement_file(self) -> None:
+    @pytest.mark.parametrize(
+        "requirements",
+        [
+            pytest.param("pip\nsetuptools", id="plain"),
+            pytest.param("pip==1.0\\\n    ; python_version >= '3.8'\n", id="continued"),
+        ],
+    )
+    def test_requirement_file(self, requirements: str) -> None:
         req_file_path = os.path.join(self.tempdir, "test.txt")
         with open(req_file_path, "w") as req_file:
-            req_file.write("pip\nsetuptools")
+            req_file.write(requirements)
         with pytest.raises(InstallationError) as e:
             install_req_from_line(req_file_path)
         err_msg = e.value.args[0]
