@@ -173,8 +173,7 @@ program.
 
   .. py:function:: get_download_progress_renderer()
 
-    It uses `rich <https://rich.readthedocs.io/en/stable/reference/progress.html#module-rich.progress>`_
-    functionalities to render the download progress.
+    It selects an animated, raw, or disabled progress display for downloads.
 
   This function (used in `download.py <https://github.com/pypa/pip/blob/main/src/pip/_internal/network/download.py>`_,
   inside the ``Downloader`` class), allows watching the download process when running
