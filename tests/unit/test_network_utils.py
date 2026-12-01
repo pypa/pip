@@ -60,16 +60,17 @@ def test_raise_connection_error_redacts_auth_from_url() -> None:
     assert not isinstance(excinfo.value, OSError)
 
 
-def test_raise_connection_error_escapes_url_markup() -> None:
+@pytest.mark.usefixtures("clean_terminal_environment")
+def test_raise_connection_error_styles_literal_url() -> None:
     """Diagnostic connection error URLs should render markup-like text literally."""
-    url = "https://example.com/path/[beta]/whatever.tgz"
+    url = "https://example.com/path/[red]/whatever.tgz"
     error = requests.ConnectionError(ConnectionError("Network Error"))
 
     with pytest.raises(ConnectionFailedError) as excinfo:
         raise_connection_error(error, url=url, timeout=None)
 
-    message = render_to_text(excinfo.value.message).rstrip()
-    assert url in message
+    message = render_to_text(excinfo.value.message, color=True)
+    assert f"\x1b[4;94m{url}\x1b[0m" in message
 
 
 def test_raise_connection_error_redacts_auth_from_proxy() -> None:
@@ -169,7 +170,7 @@ def test_raise_connection_error_classifies_bare_ssl_error() -> None:
 
 
 def test_ssl_verification_error_details_do_not_escape_text() -> None:
-    """Diagnostic details stored as Text should not include markup backslashes."""
+    """Diagnostic details stored as StyledText should not include markup backslashes."""
     error = SSLVerificationError(
         "https://example.com/whatever.tgz",
         "example.com",
