@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable, Generator, Iterable, Iterator
 from typing import TYPE_CHECKING, Literal, TypeVar
 
+from pip._vendor.rich import filesize
 from pip._vendor.rich.progress import (
     BarColumn,
     DownloadColumn,
@@ -13,11 +14,13 @@ from pip._vendor.rich.progress import (
     Progress,
     ProgressColumn,
     SpinnerColumn,
+    Task,
     TextColumn,
     TimeElapsedColumn,
     TimeRemainingColumn,
     TransferSpeedColumn,
 )
+from pip._vendor.rich.text import Text
 
 from pip._internal.cli.spinners import RateLimiter
 from pip._internal.utils.logging import get_console, get_indentation
@@ -28,6 +31,21 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 ProgressRenderer = Callable[[Iterable[T]], Iterator[T]]
 BarType = Literal["on", "off", "raw"]
+
+
+class _TransferSpeedColumn(TransferSpeedColumn):
+    """Renders human readable transfer speed, using average speed once finished."""
+
+    def render(self, task: Task) -> Text:
+        """Show instantaneous speed while running, or average speed when finished."""
+        if task.finished:
+            elapsed = task.finished_time
+            if elapsed is None or elapsed <= 0:
+                return Text("?", style="progress.data.speed")
+            speed = task.completed / elapsed
+            data_speed = filesize.decimal(int(speed))
+            return Text(f"{data_speed}/s", style="progress.data.speed")
+        return super().render(task)
 
 
 def _rich_download_progress_bar(
@@ -45,7 +63,7 @@ def _rich_download_progress_bar(
             TextColumn("[progress.description]{task.description}"),
             SpinnerColumn("line", speed=1.5),
             FileSizeColumn(),
-            TransferSpeedColumn(),
+            _TransferSpeedColumn(),
             TimeElapsedColumn(),
         )
     else:
@@ -54,7 +72,7 @@ def _rich_download_progress_bar(
             TextColumn("[progress.description]{task.description}"),
             BarColumn(),
             DownloadColumn(),
-            TransferSpeedColumn(),
+            _TransferSpeedColumn(),
             TextColumn("{task.fields[time_description]}"),
             TimeRemainingColumn(elapsed_when_finished=True),
         )
