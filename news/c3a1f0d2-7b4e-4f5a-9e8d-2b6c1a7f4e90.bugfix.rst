@@ -1,4 +1,0 @@
-Redact credentials in the URL of the page a link was found on, shown in log
-messages such as ``Found link ... (from ...)``. When an index redirected to a
-URL containing credentials, they were written to ``--log`` files and verbose
-output.
