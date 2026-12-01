@@ -11,17 +11,12 @@ import sys
 import textwrap
 from collections.abc import Generator
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, NoReturn
-
-from pip._vendor.rich.markup import escape
-from pip._vendor.rich.theme import Theme
+from typing import Any, NoReturn
 
 from pip._internal.cli.status_codes import UNKNOWN_ERROR
+from pip._internal.cli.terminal import Terminal, escape
 from pip._internal.configuration import Configuration, ConfigurationError
 from pip._internal.utils.misc import redact_auth_from_url, strtobool
-
-if TYPE_CHECKING:
-    from pip._internal.utils.logging import PipConsole
 
 logger = logging.getLogger(__name__)
 
@@ -29,16 +24,7 @@ logger = logging.getLogger(__name__)
 class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
     """A prettier/less verbose help formatter for optparse."""
 
-    styles = {
-        "optparse.shortargs": "green",
-        "optparse.longargs": "cyan",
-        "optparse.groups": "bold blue",
-        "optparse.metavar": "yellow",
-    }
-    highlights = {
-        r"\s(-{1}[\w]+[\w-]*)": "shortargs",  # highlight -letter as short args
-        r"\s(-{2}[\w]+[\w-]*)": "longargs",  # highlight --words as long args
-    }
+    _option_reference = re.compile(r"(?<!\S)--?\w[\w-]*")
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         # help position must be aligned with __init__.parseopts.description
@@ -49,51 +35,35 @@ class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
 
     def format_option_strings(self, option: optparse.Option) -> str:
         """Return a comma-separated list of option strings and metavars."""
-        opts = []
-
-        if option._short_opts:
-            opts.append(f"[optparse.shortargs]{option._short_opts[0]}[/]")
-        if option._long_opts:
-            opts.append(f"[optparse.longargs]{option._long_opts[0]}[/]")
-        if len(opts) > 1:
-            opts.insert(1, ", ")
-
+        opts = ", ".join(option._short_opts[:1] + option._long_opts[:1])
         if option.takes_value():
             assert option.dest is not None
-            metavar = option.metavar or option.dest.lower()
-            opts.append(f" [optparse.metavar]<{escape(metavar.lower())}>[/]")
-
-        return "".join(opts)
+            metavar = option.metavar or option.dest
+            opts += f" <{metavar.lower()}>"
+        return opts
 
     def format_option(self, option: optparse.Option) -> str:
-        """Overridden method with Rich support."""
-        # fmt: off
-        result = []
-        opts = self.option_strings[option]
-        opt_width = self.help_position - self.current_indent - 2
-        # Remove the rich style tags before calculating width during
-        # text wrap calculations. Also store the length removed to adjust
-        # the padding in the else branch.
-        stripped = re.sub(r"(\[[a-z.]+\])|(\[\/\])", "", opts)
-        style_tag_length = len(opts) - len(stripped)
-        if len(stripped) > opt_width:
-            opts = "%*s%s\n" % (self.current_indent, "", opts)  # noqa: UP031
-            indent_first = self.help_position
-        else:                       # start help on same line as opts
-            opts = "%*s%-*s  " % (self.current_indent, "",      # noqa: UP031
-                                  opt_width + style_tag_length, opts)
-            indent_first = 0
-        result.append(opts)
-        if option.help:
-            help_text = self.expand_default(option)
-            help_lines = textwrap.wrap(help_text, self.help_width)
-            result.append("%*s%s\n" % (indent_first, "", help_lines[0]))  # noqa: UP031
-            result.extend(["%*s%s\n" % (self.help_position, "", line)     # noqa: UP031
-                           for line in help_lines[1:]])
-        elif opts[-1] != "\n":
-            result.append("\n")
-        return "".join(result)
-        # fmt: on
+        # Let optparse align and wrap the visible text before adding style tags.
+        text = super().format_option(option)
+        label = self.option_strings[option]
+        indent = " " * self.current_indent
+        body = text[len(indent) + len(label) :]
+
+        flags, _, metavar = label.partition(" <")
+        header = self._option_reference.sub(self._style_reference, flags)
+        if metavar:
+            header += f" [optparse.metavar]<{escape(metavar)}[/]"
+        return (
+            indent
+            + header
+            + self._option_reference.sub(self._style_reference, escape(body))
+        )
+
+    @staticmethod
+    def _style_reference(match: re.Match[str]) -> str:
+        flag = match[0]
+        style = "longargs" if flag.startswith("--") else "shortargs"
+        return f"[optparse.{style}]{flag}[/]"
 
     def format_heading(self, heading: str) -> str:
         if heading == "Options":
@@ -135,13 +105,6 @@ class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
         else:
             return ""
 
-    def expand_default(self, option: optparse.Option) -> str:
-        """Overridden HelpFormatter.expand_default() which colorizes flags."""
-        help = escape(super().expand_default(option))
-        for regex, style in self.highlights.items():
-            help = re.sub(regex, rf"[optparse.{style}] \1[/]", help)
-        return help
-
     def indent_lines(self, text: str, indent: str) -> str:
         new_lines = [indent + line for line in text.split("\n")]
         return "\n".join(new_lines)
@@ -157,26 +120,22 @@ class UpdatingDefaultsHelpFormatter(PrettyHelpFormatter):
     """
 
     def expand_default(self, option: optparse.Option) -> str:
-        default_values = None
-        if self.parser is not None:
-            assert isinstance(self.parser, ConfigOptionParser)
-            self.parser._update_defaults(self.parser.defaults)
-            assert option.dest is not None
-            default_values = self.parser.defaults.get(option.dest)
-        help_text = super().expand_default(option)
+        assert option.help is not None
+        if not self.default_tag or self.default_tag not in option.help:
+            return option.help
 
-        if default_values and option.metavar == "URL":
-            if isinstance(default_values, str):
-                default_values = [default_values]
-
-            # If its not a list, we should abort and just return the help text
-            if not isinstance(default_values, list):
-                default_values = []
-
-            for val in default_values:
-                help_text = help_text.replace(val, redact_auth_from_url(val))
-
-        return help_text
+        assert isinstance(self.parser, ConfigOptionParser)
+        self.parser._update_defaults(self.parser.defaults)
+        assert option.dest is not None
+        default = self.parser.defaults.get(option.dest)
+        if option.metavar == "URL":
+            if isinstance(default, str):
+                default = redact_auth_from_url(default)
+            elif isinstance(default, list):
+                default = [redact_auth_from_url(url) for url in default]
+            if isinstance(default, (str, list)):
+                return option.help.replace(self.default_tag, str(default))
+        return super().expand_default(option)
 
 
 class CustomOptionParser(optparse.OptionParser):
@@ -246,7 +205,6 @@ class ConfigOptionParser(CustomOptionParser):
 
         for _, value in self.config.items():
             for section_key, val in value.items():
-
                 section, key = section_key.split(".", 1)
                 if section in override_order:
                     section_items_dict[section][key] = val
@@ -352,27 +310,21 @@ class ConfigOptionParser(CustomOptionParser):
         self.print_usage(sys.stderr)
         self.exit(UNKNOWN_ERROR, f"{msg}\n")
 
-    def _create_console_for_help(self, file: Any = None) -> PipConsole:
+    def _create_console_for_help(self, file: Any = None) -> Terminal:
         # This is unfortunate but necessary since arguments may have not been
         # parsed yet at this point, so detect --no-color manually.
         no_color = (
             "--no-color" in sys.argv
             or bool(strtobool(os.environ.get("PIP_NO_COLOR", "no") or "no"))
-            or "NO_COLOR" in os.environ
+            or bool(os.environ.get("NO_COLOR"))
         )
-        # Imported lazily: rich's console stack is only needed when help is
-        # actually rendered, not when this module is imported for `--version`.
-        from pip._internal.utils.logging import PipConsole
-
-        return PipConsole(
-            theme=Theme(PrettyHelpFormatter.styles), no_color=no_color, file=file
-        )
+        return Terminal(no_color=no_color, file=file)
 
     def print_usage(self, file: Any = None) -> None:
         if self.usage:
             console = self._create_console_for_help(file)
-            console.print(self.get_usage(), highlight=False)
+            console.print(self.get_usage())
 
     def print_help(self, file: Any = None) -> None:
         console = self._create_console_for_help(file)
-        console.print(self.format_help().rstrip(), highlight=False)
+        console.print(self.format_help().rstrip())
