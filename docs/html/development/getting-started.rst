@@ -45,9 +45,9 @@ For developing pip, you need to install :pypi:`nox`. The full development setup 
         .venv\Scripts\activate
         py -m pip install nox
 
-Nox installs each session's dependencies from ``pylock.dev.toml`` by default.
-To use different dependency versions or a platform outside the lock,
-set ``PIP_NOX_USE_LOCK=0`` and use ``-N`` to create a fresh environment.
+Nox installs session dependency groups from ``pylock.dev.toml`` by default.
+Set ``PIP_NOX_USE_LOCK=0`` to resolve dependencies from ``pyproject.toml``.
+Use ``-N`` to recreate the session environment when switching between modes.
 
 Updating the locks
 ------------------

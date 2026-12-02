@@ -37,8 +37,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
       - run: python -m nox -s docs
 
   dev-lock:
@@ -51,8 +50,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
       - run: python -m nox -s lock -- --locked
 
   determine-changes:
@@ -107,8 +105,7 @@ jobs:
           git config --global user.email "pypa-dev@googlegroups.com"
           git config --global user.name "pip"
 
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
       - run: python -m nox -s prepare-release -- 99.9
       - run: python -m nox -s build-release -- 99.9
 
@@ -129,8 +126,7 @@ jobs:
         with:
           python-version: "3.x"
 
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
       - run: python -m nox -s vendoring
       - run: git diff --exit-code
 
@@ -199,8 +195,7 @@ jobs:
           fi
           brew install ${DEPS}
 
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
 
       # Main check
       - name: Run unit tests
@@ -277,8 +272,7 @@ jobs:
           }
           echo "C:\Program Files\SlikSvn\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
 
       # Main check. worksteal rebalances the long tail of slow install tests
       # onto idle workers:
@@ -313,8 +307,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install brz subversion
 
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
 
       # Main check
       - name: Run integration tests

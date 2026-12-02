@@ -29,8 +29,7 @@ jobs:
         with:
           python-version: "3.x"
 
-      - run: python -m pip install .
-      - run: python -m pip install --group pylock.dev.toml:bootstrap
+      - run: python -m pip install nox
 
       - name: Update development and script locks
         run: python -m nox -s lock -- --upgrade

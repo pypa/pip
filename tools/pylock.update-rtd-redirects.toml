@@ -26,18 +26,18 @@ sha256 = "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026"
 
 [[packages]]
 name = "certifi"
-version = "2026.10.23"
+version = "2026.11.20"
 requires-python = ">=3.7"
 index = "https://pypi.org/simple/"
 
 [[packages.wheels]]
-name = "certifi-2026.10.23-py3-none-any.whl"
-upload-time = 2026-10-23T11:36:14.763067+00:00
-url = "https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl"
-size = 135082
+name = "certifi-2026.11.20-py3-none-any.whl"
+upload-time = 2026-11-20T23:37:48.117638+00:00
+url = "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl"
+size = 127913
 
 [packages.wheels.hashes]
-sha256 = "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1"
+sha256 = "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f"
 
 [[packages]]
 name = "h11"
@@ -159,18 +159,18 @@ sha256 = "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9"
 
 [[packages]]
 name = "pyyaml"
-version = "6.0.3"
-requires-python = ">=3.8"
+version = "6.0.4"
+requires-python = ">=3.10"
 index = "https://pypi.org/simple/"
 
 [[packages.wheels]]
-name = "pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
-upload-time = 2025-09-25T21:32:04.553491+00:00
-url = "https://files.pythonhosted.org/packages/71/60/917329f640924b18ff085ab889a11c763e0b573da888e8404ff486657602/pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
-size = 806638
+name = "pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+upload-time = 2026-11-20T23:34:55.213108+00:00
+url = "https://files.pythonhosted.org/packages/9d/3e/c1c307b6c03e4ea7d86f166f14920ead07aecc35e88d873814d12aa2da66/pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+size = 828016
 
 [packages.wheels.hashes]
-sha256 = "b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d"
+sha256 = "622aa875fa6533f25fedcffe23079357d65a690d462200afed5d8e9d0e01ebee"
 
 [[packages]]
 name = "rich"
@@ -207,8 +207,8 @@ size = 45571
 sha256 = "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
 
 [tool.nab]
-nab-version = "0.0.31"
-created-at = 2026-11-24T19:57:46.817578+00:00
+nab-version = "0.0.32"
+created-at = 2026-12-02T16:37:36.137121+00:00
 command-line = [
     "nab",
     "lock",
@@ -222,6 +222,6 @@ python-specifier = ">=3.11"
 
 [tool.nab.validation]
 version = 1
-all-inputs-sha256 = "55c9e5ef4e3bd27b28fdbe079aaa7f2b93f22ac462cbd7b43a040f8bbad99377"
-selection-inputs-sha256 = "cb5f5f42530ca3c1f8e2923f05d5b076e19f1593cf68eacf7e1dd683c392d961"
-contents-sha256 = "44756dbbd8394a865b91d43451ae0e7815bdb32166d98f228bc9ec50c500cc1a"
+all-inputs-sha256 = "b626013108bdae02c7fcd5c4524db9631f7969bc1414af0f95b6339f4dc5cbd8"
+selection-inputs-sha256 = "2aac107a7ff6ed434910dc6fcf4465f9931323654099c93f368e14a7f48ad05e"
+contents-sha256 = "2afa9b374a1bd28eaedd5da0818ed640ec8b2c4df9614a216bf9f317984e6835"

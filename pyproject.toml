@@ -49,7 +49,6 @@ requires = ["flit-core >=3.11,<5"]
 build-backend = "flit_core.buildapi"
 
 [dependency-groups]
-bootstrap = ["nox >= 2024.04.15"]
 dev = [
     {include-group = "typecheck"},
     {include-group = "lint"},
