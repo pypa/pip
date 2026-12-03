@@ -99,10 +99,14 @@ class CacheCommand(Command):
 
         http_cache_location = self._cache_dir(options, "http-v2")
         old_http_cache_location = self._cache_dir(options, "http")
+        system_http_cache_location = self._cache_dir(
+            options, "http-v2-system-certs-only"
+        )
         wheels_cache_location = self._cache_dir(options, "wheels")
         http_cache_size = filesystem.format_size(
             filesystem.directory_size(http_cache_location)
             + filesystem.directory_size(old_http_cache_location)
+            + filesystem.directory_size(system_http_cache_location)
         )
         wheels_cache_size = filesystem.format_directory_size(wheels_cache_location)
 
@@ -110,6 +114,7 @@ class CacheCommand(Command):
             textwrap.dedent("""
                     Package index page cache location (pip v23.3+): {http_cache_location}
                     Package index page cache location (older pips): {old_http_cache_location}
+                    Package index page cache location (system certificates only): {system_http_cache_location}
                     Package index page cache size: {http_cache_size}
                     Number of HTTP files: {num_http_files}
                     Locally built wheels location: {wheels_cache_location}
@@ -119,6 +124,7 @@ class CacheCommand(Command):
             .format(
                 http_cache_location=http_cache_location,
                 old_http_cache_location=old_http_cache_location,
+                system_http_cache_location=system_http_cache_location,
                 http_cache_size=http_cache_size,
                 num_http_files=num_http_files,
                 wheels_cache_location=wheels_cache_location,
@@ -195,7 +201,10 @@ class CacheCommand(Command):
         wheel_dirs = filesystem.subdirs_without_wheels(
             self._cache_dir(options, "wheels")
         )
-        dirs = [*http_dirs, *http_v2_dirs, *wheel_dirs]
+        system_http_dirs = filesystem.subdirs_without_files(
+            self._cache_dir(options, "http-v2-system-certs-only")
+        )
+        dirs = [*http_dirs, *http_v2_dirs, *system_http_dirs, *wheel_dirs]
 
         for subdir in dirs:
             try:
@@ -226,11 +235,11 @@ class CacheCommand(Command):
         return os.path.join(options.cache_dir, subdir)
 
     def _find_http_files(self, options: Values) -> list[str]:
-        old_http_dir = self._cache_dir(options, "http")
-        new_http_dir = self._cache_dir(options, "http-v2")
-        return filesystem.find_files(old_http_dir, "*") + filesystem.find_files(
-            new_http_dir, "*"
-        )
+        return [
+            filename
+            for subdir in ("http", "http-v2", "http-v2-system-certs-only")
+            for filename in filesystem.find_files(self._cache_dir(options, subdir), "*")
+        ]
 
     def _find_wheels(self, options: Values, pattern: str) -> list[str]:
         wheel_dir = self._cache_dir(options, "wheels")

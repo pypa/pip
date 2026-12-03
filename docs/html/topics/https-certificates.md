@@ -31,16 +31,34 @@ Versions of pip prior to v24.2 did not use system certificates by default.
 To use system certificates with pip v22.2 or later, you must opt-in using the `--use-feature=truststore` CLI flag.
 ```
 
-By default
-system certificates are used in addition to certifi to verify HTTPS connections.
-This functionality is provided through the {pypi}`truststore` package.
+```{versionchanged} 27.0
+
+```
+
+On platforms supported by the {pypi}`truststore` package, pip now uses only
+system certificates by default. It no longer adds the bundled certifi CA
+certificates to the system trust store.
+
+If your system has no CA certificates (for example, a minimal Linux container),
+install your distribution's CA certificate package, usually named
+`ca-certificates`, or configure a CA bundle with `--cert`. A failed certificate
+verification does not automatically fall back to certifi.
+
+To temporarily restore the previous behavior (system certificates and certifi),
+pass `--use-deprecated=legacy-mixed-certs`. On platforms where truststore is
+unavailable, pip warns and retains the bundled certificate behavior.
+
+Pass `--use-feature=truststore-only` to explicitly require system certificate
+support. It cannot be combined with either legacy
+certificate mode. Explicit CA bundles and trusted hosts remain supported.
 
 If you encounter a TLS/SSL error when using the `truststore` feature you should
 open an issue on the [truststore GitHub issue tracker] instead of pip's issue
 tracker. The maintainers of truststore will help diagnose and fix the issue.
 
 To opt-out of using system certificates you can pass the `--use-deprecated=legacy-certs`
-flag to pip.
+flag to pip. This uses only the bundled certifi CA certificates. The two
+legacy modes cannot be combined.
 
 [truststore github issue tracker]:
   https://github.com/sethmlarson/truststore/issues

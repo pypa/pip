@@ -529,3 +529,25 @@ def test_cache_purge_with_mixed_content(
     assert "Directories removed:" in result.stdout
     files_removed = int(re.findall(r"Files removed: (\d+)", result.stdout)[0])
     assert files_removed == 4
+
+
+def test_cache_info_and_purge_include_system_certificate_cache(
+    script: PipTestEnvironment, cache_dir: str
+) -> None:
+    system_cache = os.path.normcase(
+        os.path.join(cache_dir, "http-v2-system-certs-only")
+    )
+    nested = os.path.join(system_cache, "a", "b")
+    os.makedirs(nested)
+    cached_file = os.path.join(nested, "response")
+    with open(cached_file, "wb") as f:
+        f.write(b"response")
+
+    result = script.pip("cache", "info")
+    assert (
+        "Package index page cache location (system certificates only): " + system_cache
+    ) in result.stdout
+    assert "Number of HTTP files: 1" in result.stdout
+    script.pip("cache", "purge")
+    assert not os.path.exists(cached_file)
+    assert not os.path.exists(nested)

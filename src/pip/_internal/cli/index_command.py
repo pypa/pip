@@ -20,6 +20,7 @@ from pip._vendor import certifi
 
 from pip._internal.cli.base_command import Command
 from pip._internal.cli.command_context import CommandContextMixIn
+from pip._internal.exceptions import CommandError
 
 if TYPE_CHECKING:
     from ssl import SSLContext
@@ -49,6 +50,27 @@ def _create_truststore_ssl_context() -> SSLContext | None:
     ctx = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.load_verify_locations(certifi.where())
     return ctx
+
+
+def _create_system_only_ssl_context(*, strict: bool = True) -> SSLContext | None:
+    """Create a fresh context without loading the bundled CA certificates."""
+    try:
+        import ssl
+
+        from pip._vendor import truststore
+    except ImportError as exc:
+        if strict:
+            raise CommandError(
+                "--use-feature=truststore-only requires a supported system trust store"
+            ) from exc
+        # Retain compatibility on platforms without truststore support, including
+        # Python builds without SSL (where HTTPS itself remains unavailable).
+        logger.warning(
+            "System certificate verification is unavailable on this platform; "
+            "using the bundled certificate store"
+        )
+        return None
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 class SessionCommandMixin(CommandContextMixIn):
@@ -95,10 +117,33 @@ class SessionCommandMixin(CommandContextMixIn):
         cache_dir = options.cache_dir
         assert not cache_dir or os.path.isabs(cache_dir)
 
-        if "legacy-certs" not in options.deprecated_features_enabled:
+        explicit_system_only = "truststore-only" in options.features_enabled
+        legacy_modes = set(options.deprecated_features_enabled) & {
+            "legacy-certs",
+            "legacy-mixed-certs",
+        }
+        if len(legacy_modes) > 1:
+            raise CommandError(
+                "--use-deprecated=legacy-certs conflicts with "
+                "--use-deprecated=legacy-mixed-certs"
+            )
+        legacy_mode = next(iter(legacy_modes), None)
+        if explicit_system_only and legacy_mode is not None:
+            raise CommandError(
+                "--use-feature=truststore-only conflicts with "
+                f"--use-deprecated={legacy_mode}"
+            )
+
+        if legacy_mode == "legacy-certs":
+            ssl_context = None
+        elif legacy_mode == "legacy-mixed-certs":
             ssl_context = _create_truststore_ssl_context()
         else:
-            ssl_context = None
+            ssl_context = _create_system_only_ssl_context(strict=explicit_system_only)
+
+        system_certs_only = legacy_mode is None and ssl_context is not None
+        if legacy_mode is None and not system_certs_only:
+            legacy_mode = "legacy-certs"
 
         has_custom_ca = bool(options.cert)
         if options.proxy is None and not options.no_proxy_env:
@@ -107,16 +152,22 @@ class SessionCommandMixin(CommandContextMixIn):
                 os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
             )
 
+        # Do not reuse HTTP responses fetched under the mixed trust policy.
+        cache_name = "http-v2-system-certs-only" if system_certs_only else "http-v2"
         session = PipSession(
-            cache=os.path.join(cache_dir, "http-v2") if cache_dir else None,
+            cache=os.path.join(cache_dir, cache_name) if cache_dir else None,
             retries=retries if retries is not None else options.retries,
             resume_retries=options.resume_retries,
             trusted_hosts=options.trusted_hosts,
             index_urls=self._get_index_urls(options),
             ssl_context=ssl_context,
+            system_certs_only=system_certs_only,
             use_ssl_context_for_proxy=not has_custom_ca,
             refresh_package=getattr(options, "refresh_package", set()),
         )
+
+        # Preserve the selected trust mode in isolated build subprocesses.
+        session.pip_legacy_certs_mode = legacy_mode
 
         # Handle custom ca-bundles from the user
         if options.cert:

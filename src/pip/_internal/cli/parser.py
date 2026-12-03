@@ -329,9 +329,16 @@ class ConfigOptionParser(CustomOptionParser):
     def get_default_values(self) -> optparse.Values:
         """Overriding to make updating the defaults after instantiation of
         the option parser possible, _update_defaults() does the dirty work."""
+        # optparse's append action mutates its list in place. Option factories
+        # can share list defaults across commands, so give every parse its own
+        # lists before applying configuration or command-line arguments.
+        defaults = {
+            key: value.copy() if isinstance(value, list) else value
+            for key, value in self.defaults.items()
+        }
         if not self.process_default_values:
             # Old, pre-Optik 1.5 behaviour.
-            return optparse.Values(self.defaults)
+            return optparse.Values(defaults)
 
         # Load the configuration, or error out in case of an error
         try:
@@ -339,7 +346,7 @@ class ConfigOptionParser(CustomOptionParser):
         except ConfigurationError as err:
             self.exit(UNKNOWN_ERROR, str(err))
 
-        defaults = self._update_defaults(self.defaults.copy())  # ours
+        defaults = self._update_defaults(defaults)
         for option in self._get_all_options():
             assert option.dest is not None
             default = defaults.get(option.dest)

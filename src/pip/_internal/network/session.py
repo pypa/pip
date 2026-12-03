@@ -240,11 +240,63 @@ class _SSLContextAdapterMixin:
         *,
         ssl_context: SSLContext | None = None,
         use_ssl_context_for_proxy: bool = True,
+        system_certs_only: bool = False,
         **kwargs: Any,
     ) -> None:
+        if system_certs_only and ssl_context is None:
+            raise ValueError("System-only certificate mode requires an SSL context")
         self._ssl_context = ssl_context
         self._use_ssl_context_for_proxy = use_ssl_context_for_proxy
+        self._system_certs_only = system_certs_only
         super().__init__(**kwargs)
+
+    def build_connection_pool_key_attributes(
+        self,
+        request: PreparedRequest,
+        verify: bool | str,
+        cert: str | tuple[str, str] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        host_params, pool_kwargs = super().build_connection_pool_key_attributes(  # type: ignore[misc]
+            request, verify, cert
+        )
+        if self._system_certs_only and verify is not True:
+            # A custom CA bundle must not mutate the system-only SSL context.
+            pool_kwargs["ssl_context"] = None
+        return host_params, pool_kwargs
+
+    def cert_verify(
+        self,
+        conn: Any,
+        url: str,
+        verify: bool | str,
+        cert: str | tuple[str, str] | None,
+    ) -> None:
+        if (
+            not self._system_certs_only
+            or verify is not True
+            or not url.lower().startswith("https://")
+        ):
+            super().cert_verify(conn, url, verify, cert)  # type: ignore[misc]
+            return
+
+        # Requests otherwise attaches its bundled CA file to the connection.
+        # Keep verification mandatory and let the supplied context validate TLS.
+        conn.cert_reqs = "CERT_REQUIRED"
+        conn.ca_certs = None
+        conn.ca_cert_dir = None
+        if cert:
+            if isinstance(cert, tuple):
+                conn.cert_file, conn.key_file = cert
+            else:
+                conn.cert_file, conn.key_file = cert, None
+            if conn.cert_file and not os.path.exists(conn.cert_file):
+                raise OSError(
+                    f"Could not find the TLS certificate file: {conn.cert_file}"
+                )
+            if conn.key_file and not os.path.exists(conn.key_file):
+                raise OSError(
+                    f"Could not find the TLS key file, invalid path: {conn.key_file}"
+                )
 
     def init_poolmanager(
         self,
@@ -316,6 +368,7 @@ class PipSession(requests.Session):
         index_urls: list[str] | None = None,
         ssl_context: SSLContext | None = None,
         use_ssl_context_for_proxy: bool = True,
+        system_certs_only: bool = False,
         refresh_package: set[str] | None = None,
         **kwargs: Any,
     ) -> None:
@@ -331,6 +384,8 @@ class PipSession(requests.Session):
         # "" disables proxying; None means no --proxy was given.
         self.pip_proxy: str | None = None
         self.pip_no_proxy_env = False
+        self.pip_system_certs_only = system_certs_only
+        self.pip_legacy_certs_mode: str | None = None
         self.refresh_package: set[str] = refresh_package or set()
 
         # Attach our User Agent to the request
@@ -383,6 +438,7 @@ class PipSession(requests.Session):
                 max_retries=retries,
                 ssl_context=ssl_context,
                 use_ssl_context_for_proxy=use_ssl_context_for_proxy,
+                system_certs_only=system_certs_only,
             )
             self._trusted_host_adapter = InsecureCacheControlAdapter(
                 cache=SafeFileCache(cache),
@@ -393,6 +449,7 @@ class PipSession(requests.Session):
                 max_retries=retries,
                 ssl_context=ssl_context,
                 use_ssl_context_for_proxy=use_ssl_context_for_proxy,
+                system_certs_only=system_certs_only,
             )
             self._trusted_host_adapter = insecure_adapter
 

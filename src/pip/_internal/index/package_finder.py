@@ -738,6 +738,14 @@ class PackageFinder:
         return self._link_collector.session.pip_no_proxy_env
 
     @property
+    def system_certs_only(self) -> bool:
+        return self._link_collector.session.pip_system_certs_only
+
+    @property
+    def legacy_certs_mode(self) -> str | None:
+        return self._link_collector.session.pip_legacy_certs_mode
+
+    @property
     def trusted_hosts(self) -> Iterable[str]:
         for host_port in self._link_collector.session.pip_trusted_origins:
             yield build_netloc(*host_port)

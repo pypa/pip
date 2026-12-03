@@ -651,3 +651,57 @@ class TestReleaseControlOptions:
 
         # Should not raise
         cmdoptions.check_release_control_exclusive(options)
+
+
+@pytest.mark.parametrize("reuse_command", [False, True])
+def test_feature_options_do_not_leak_between_parses(
+    monkeypatch: pytest.MonkeyPatch, reuse_command: bool
+) -> None:
+    monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
+    monkeypatch.delenv("PIP_USE_FEATURE", raising=False)
+    monkeypatch.delenv("PIP_USE_DEPRECATED", raising=False)
+    command = create_command("download")
+
+    first, _ = command.parse_args(
+        ["--use-feature=fast-deps", "--use-deprecated=legacy-certs", "example"]
+    )
+    assert first.features_enabled == ["fast-deps"]
+    assert first.deprecated_features_enabled == ["legacy-certs"]
+
+    if not reuse_command:
+        command = create_command("download")
+    second, _ = command.parse_args(["example"])
+    assert second.features_enabled == []
+    assert second.deprecated_features_enabled == []
+
+    third, _ = command.parse_args(
+        [
+            "--use-feature=truststore-only",
+            "--use-deprecated=legacy-mixed-certs",
+            "example",
+        ]
+    )
+    assert third.features_enabled == ["truststore-only"]
+    assert third.deprecated_features_enabled == ["legacy-mixed-certs"]
+    assert first.features_enabled == ["fast-deps"]
+    assert first.deprecated_features_enabled == ["legacy-certs"]
+    assert second.features_enabled == []
+    assert second.deprecated_features_enabled == []
+
+
+def test_feature_options_append_to_config_without_leaking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
+    monkeypatch.setenv("PIP_USE_FEATURE", "fast-deps")
+    monkeypatch.setenv("PIP_USE_DEPRECATED", "legacy-resolver")
+    command = create_command("download")
+    options, _ = command.parse_args(
+        ["--use-feature=truststore-only", "--use-deprecated=legacy-certs", "example"]
+    )
+    assert options.features_enabled == ["fast-deps", "truststore-only"]
+    assert options.deprecated_features_enabled == ["legacy-resolver", "legacy-certs"]
+
+    defaults, _ = command.parse_args(["example"])
+    assert defaults.features_enabled == ["fast-deps"]
+    assert defaults.deprecated_features_enabled == ["legacy-resolver"]

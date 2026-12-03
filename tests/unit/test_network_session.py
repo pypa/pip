@@ -22,9 +22,11 @@ from pip._vendor.urllib3.connection import DummyConnection
 from pip._vendor.urllib3.connectionpool import HTTPSConnectionPool
 
 from pip import __version__
+from pip._internal.cli import index_command
 from pip._internal.cli.index_command import SessionCommandMixin
 from pip._internal.commands import create_command
 from pip._internal.exceptions import (
+    CommandError,
     ConnectionFailedError,
     ConnectionTimeoutError,
     DiagnosticPipError,
@@ -33,7 +35,9 @@ from pip._internal.exceptions import (
     SSLVerificationError,
 )
 from pip._internal.models.link import Link
+from pip._internal.network.cache import SafeFileCache
 from pip._internal.network.session import (
+    CacheControlAdapter,
     HTTPAdapter,
     PipSession,
     user_agent,
@@ -687,3 +691,184 @@ class TestConnectionErrors:
             session.get(url)
         message, _ = render_diagnostic_error(e.value)
         assert message == f"Failed to connect to proxy {proxy}:443 while fetching {url}"
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_system_only_does_not_add_default_bundle(tmp_path: Path, cached: bool) -> None:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    with PipSession(
+        ssl_context=context,
+        system_certs_only=True,
+        cache=str(tmp_path) if cached else None,
+    ) as session:
+        adapter = session.get_adapter("https://example.invalid/")
+        request = requests.Request("GET", "https://example.invalid/").prepare()
+        conn = adapter.get_connection_with_tls_context(request, True)
+        adapter.cert_verify(conn, request.url, True, None)
+        assert conn.cert_reqs == "CERT_REQUIRED"
+        assert conn.ca_certs is None
+        assert conn.ca_cert_dir is None
+        assert context.verify_mode == ssl.CERT_REQUIRED
+
+
+def test_system_only_custom_bundle_has_separate_context(
+    tmp_path: Path,
+) -> None:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    with PipSession(ssl_context=context, system_certs_only=True) as session:
+        adapter = session.get_adapter("https://example.invalid/")
+        request = requests.Request("GET", "https://example.invalid/").prepare()
+        _, attrs = adapter.build_connection_pool_key_attributes(
+            request, str(tmp_path / "custom.pem")
+        )
+        assert attrs["ssl_context"] is None
+
+
+@pytest.mark.parametrize(
+    "flags, system_only, legacy_mode, cache_name",
+    [
+        ([], True, None, "http-v2-system-certs-only"),
+        (["--use-feature=truststore-only"], True, None, "http-v2-system-certs-only"),
+        (
+            ["--use-deprecated=legacy-mixed-certs"],
+            False,
+            "legacy-mixed-certs",
+            "http-v2",
+        ),
+        (["--use-deprecated=legacy-certs"], False, "legacy-certs", "http-v2"),
+    ],
+    ids=["default", "explicit-system", "mixed", "certifi-only"],
+)
+def test_certificate_mode_is_forwarded_to_session(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flags: list[str],
+    system_only: bool,
+    legacy_mode: str | None,
+    cache_name: str,
+) -> None:
+    monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
+    monkeypatch.delenv("PIP_USE_FEATURE", raising=False)
+    monkeypatch.delenv("PIP_USE_DEPRECATED", raising=False)
+    _, session = TestSessionProxy._build_session(
+        monkeypatch, [*flags, "--cache-dir", str(tmp_path), "example"]
+    )
+    with session:
+        assert session.pip_system_certs_only is system_only
+        assert session.pip_legacy_certs_mode == legacy_mode
+        adapter = session.get_adapter("https://example.invalid/")
+        assert isinstance(adapter, CacheControlAdapter)
+        assert isinstance(adapter.cache, SafeFileCache)
+        assert Path(adapter.cache.directory) == tmp_path / cache_name
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--use-feature=truststore-only", "--use-deprecated=legacy-certs"],
+        ["--use-feature=truststore-only", "--use-deprecated=legacy-mixed-certs"],
+        ["--use-deprecated=legacy-certs", "--use-deprecated=legacy-mixed-certs"],
+    ],
+)
+def test_conflicting_certificate_modes(
+    monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
+    monkeypatch.delenv("PIP_USE_FEATURE", raising=False)
+    monkeypatch.delenv("PIP_USE_DEPRECATED", raising=False)
+    with pytest.raises(CommandError, match="conflicts with"):
+        TestSessionProxy._build_session(monkeypatch, [*flags, "example"])
+
+
+def test_default_falls_back_only_if_truststore_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PIP_CONFIG_FILE", os.devnull)
+    monkeypatch.delenv("PIP_USE_FEATURE", raising=False)
+    monkeypatch.delenv("PIP_USE_DEPRECATED", raising=False)
+
+    def unavailable(*, strict: bool = True) -> None:
+        if strict:
+            raise CommandError("requires a supported system trust store")
+
+    monkeypatch.setattr(index_command, "_create_system_only_ssl_context", unavailable)
+    _, session = TestSessionProxy._build_session(monkeypatch, ["example"])
+    with session:
+        assert not session.pip_system_certs_only
+        assert session.pip_legacy_certs_mode == "legacy-certs"
+    with pytest.raises(CommandError, match="requires a supported system trust store"):
+        TestSessionProxy._build_session(
+            monkeypatch, ["--use-feature=truststore-only", "example"]
+        )
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["direct", "cached"])
+def test_system_only_tls_policy_over_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    cert_factory: Callable[[], str],
+    cached: bool,
+) -> None:
+    # A local certificate stands in for a root trusted only by the bundle.
+    # No actual OS trust store is modified.
+    server_cert = cert_factory()
+    monkeypatch.setattr(requests.adapters, "DEFAULT_CA_BUNDLE_PATH", server_cert)
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(server_cert)
+    server = make_mock_server(ssl_context=server_context)
+    server.mock.return_value = text_html_response("TLS verified")
+    url = f"https://localhost:{server.port}/"
+    cache = str(tmp_path / "cache") if cached else None
+
+    with server_running(server):
+        # The old adapter behavior trusts its bundled CA.
+        with PipSession() as session:
+            session.trust_env = False
+            assert session.get(url, timeout=5).status_code == 200
+
+        # A context without any trusted CA must fail closed.
+        empty_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with PipSession(
+            ssl_context=empty_context, system_certs_only=True, cache=cache
+        ) as session:
+            session.trust_env = False
+            with pytest.raises(SSLVerificationError):
+                session.get(url, timeout=5)
+
+            # An explicitly selected bundle still works, but must not modify
+            # the default system-only context or make subsequent TLS trust it.
+            assert session.get(url, verify=server_cert, timeout=5).status_code == 200
+            with pytest.raises(SSLVerificationError):
+                session.get(url + "?default-trust", timeout=5)
+
+        # Simulate a system store that includes this certificate.
+        trusted_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        trusted_context.load_verify_locations(server_cert)
+        with PipSession(ssl_context=trusted_context, system_certs_only=True) as session:
+            session.trust_env = False
+            assert session.get(url, timeout=5).status_code == 200
+
+
+def test_native_system_only_does_not_trust_simulated_bundle(
+    monkeypatch: pytest.MonkeyPatch, cert_factory: Callable[[], str]
+) -> None:
+    from pip._internal.cli.index_command import _create_system_only_ssl_context
+
+    server_cert = cert_factory()
+    monkeypatch.setattr(requests.adapters, "DEFAULT_CA_BUNDLE_PATH", server_cert)
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(server_cert)
+    server = make_mock_server(ssl_context=server_context)
+    server.mock.return_value = text_html_response("TLS verified")
+
+    # This exercises the platform-native truststore rather than a plain
+    # SSLContext. A freshly generated certificate must not be trusted.
+    with (
+        server_running(server),
+        PipSession(
+            ssl_context=_create_system_only_ssl_context(), system_certs_only=True
+        ) as session,
+    ):
+        session.trust_env = False
+        with pytest.raises(SSLVerificationError):
+            session.get(f"https://localhost:{server.port}/", timeout=5)
