@@ -1,0 +1,4 @@
+Stop recording an unverified hash in ``direct_url.json`` and in the installation
+report. A hash supplied in a URL fragment is not checked when the requirement
+also carries a ``--hash``, so pip now always records a digest it computed from
+the downloaded file rather than copying the fragment's value through.

@@ -213,6 +213,41 @@ def test_install_report_direct_archive(
     }
 
 
+def test_install_report_direct_archive_bad_url_fragment_hash(
+    script: PipTestEnvironment, tmp_path: Path, shared_data: TestData
+) -> None:
+    """A hash in the URL fragment must not be recorded unverified.
+
+    When the requirement also carries a ``--hash``, the fragment is never
+    checked, so pip used to copy it into ``download_info`` as-is and report a
+    digest it had never seen hold. See #11943.
+    """
+    wheel = shared_data.root / "packages" / "simplewheel-1.0-py2.py3-none-any.whl"
+    real_hash = "e63aa139caee941ec7f33f057a5b987708c2128238357cf905429846a2008718"
+    reqs = tmp_path / "requirements.txt"
+    reqs.write_text(
+        f"simplewheel @ {wheel.as_uri()}#sha256=invalid --hash=sha256:{real_hash}\n"
+    )
+    report_path = tmp_path / "report.json"
+    script.pip(
+        "install",
+        "-r",
+        str(reqs),
+        "--require-hashes",
+        "--dry-run",
+        "--no-index",
+        "--report",
+        str(report_path),
+    )
+    report = json.loads(report_path.read_text())
+    archive_info = _install_dict(report)["simplewheel"]["download_info"][
+        "archive_info"
+    ]
+    # the recorded digest is the one pip computed, not the fragment's
+    assert archive_info["hashes"] == {"sha256": real_hash}
+    assert archive_info["hash"] == f"sha256={real_hash}"
+
+
 @pytest.mark.network
 def test_install_report_vcs_and_wheel_cache(
     script: PipTestEnvironment, tmp_path: Path

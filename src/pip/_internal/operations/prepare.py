@@ -744,15 +744,11 @@ class RequirementPreparer:
             # prepare_editable_requirement).
             assert not req.editable
             req.download_info = direct_url_from_link(link, req.source_dir)
-            # Make sure we have a hash in download_info. If we got it as part of the
-            # URL, it will have been verified and we can rely on it. Otherwise we
-            # compute it from the downloaded file.
-            # FIXME: https://github.com/pypa/pip/issues/11943
-            if (
-                req.download_info.archive_info
-                and not req.download_info.archive_info.hashes
-                and local_file
-            ):
+            # Make sure download_info carries a hash we computed ourselves. A
+            # hash taken from the URL fragment is not necessarily verified: when
+            # the requirement also carries a --hash, the fragment is never
+            # checked, so recording it would persist a value pip never saw hold.
+            if req.download_info.archive_info and local_file:
                 hash = hash_file(local_file.path)[0].hexdigest()
                 # We populate archive_info.hashes. For backward compatibility,
                 # the legacy hash field will be generated when converting to JSON.
