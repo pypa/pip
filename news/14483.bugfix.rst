@@ -1,0 +1,3 @@
+Fix ``pip install`` failing with "Blocked import of
+'importlib.metadata._adapters'" on Python 3.13+ when a legacy ``.egg-info``
+distribution is installed.

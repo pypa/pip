@@ -497,6 +497,24 @@ def test_install_preloads_traceback_dependencies(
     assert "Blocked import" not in result.stderr
 
 
+def test_install_summary_reads_legacy_egg_info_version(
+    script: PipTestEnvironment,
+) -> None:
+    """Read versions of .egg-info distributions under the import guard."""
+    egg_info = script.site_packages_path / "legacy-1.0.egg-info"
+    egg_info.mkdir()
+    egg_info.joinpath("PKG-INFO").write_text(
+        "Metadata-Version: 2.1\nName: legacy\nVersion: 1.0\n"
+    )
+    wheel_path = create_basic_wheel_for_package(script, "mypackage", "1.0")
+    script.pip("install", "--no-index", wheel_path)
+
+    result = script.pip("install", "--no-index", "--no-deps", "mypackage")
+
+    assert "Blocked import" not in result.stderr
+    assert "Requirement already satisfied: mypackage" in result.stdout
+
+
 def test_debug_install_preloads_python_lexer(
     script: PipTestEnvironment, pip_src: Path
 ) -> None:

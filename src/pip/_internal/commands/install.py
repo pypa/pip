@@ -99,6 +99,8 @@ _INTERNAL_EAGER_IMPORTS: tuple[str, ...] = (
     "gc",
     # Requests imports netrc lazily when looking up credentials.
     "netrc",
+    # importlib.metadata imports this lazily when reading .egg-info metadata.
+    "importlib.metadata._adapters",
     # Use Rich's actual namespace when pip has been de-vendored.
     # The renderer is used for output to a legacy Windows console.
     f"{rich.__name__}._windows_renderer",
