@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import email.message
 import functools
+import io
 import json
 import logging
 import pathlib
@@ -89,6 +90,17 @@ def _convert_installed_files_path(
             info = info[:-1]
         entry = entry[1:]
     return str(pathlib.Path(*info, *entry))
+
+
+def iter_record_rows(text: str) -> Iterator[list[str]]:
+    """Yield CSV rows from RECORD text.
+
+    ``str.splitlines()`` also breaks on characters such as U+2028 that the
+    csv module does not treat as line endings. Parsing through
+    ``io.StringIO(..., newline="")`` keeps those characters inside one row,
+    so install and uninstall do not treat the tail of a path as a second file.
+    """
+    return csv.reader(io.StringIO(text, newline=""))
 
 
 class RequiresEntry(NamedTuple):
@@ -469,7 +481,7 @@ class BaseDistribution(Protocol):
         except FileNotFoundError:
             return None
         # This extra Path-str cast normalizes entries.
-        return (str(pathlib.Path(row[0])) for row in csv.reader(text.splitlines()))
+        return (str(pathlib.Path(row[0])) for row in iter_record_rows(text))
 
     def _iter_declared_entries_from_legacy(self) -> Iterator[str] | None:
         try:

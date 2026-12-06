@@ -40,6 +40,7 @@ from pip._internal.metadata import (
     FilesystemWheel,
     get_wheel_distribution,
 )
+from pip._internal.metadata.base import iter_record_rows
 from pip._internal.models.direct_url import DIRECT_URL_METADATA_NAME, DirectUrl
 from pip._internal.models.scheme import SCHEME_KEYS, Scheme
 from pip._internal.utils.filesystem import adjacent_tmp_file, replace
@@ -849,7 +850,7 @@ def _install_wheel(  # noqa: C901, PLR0915 function is too long
         generated.append(requested_path)
 
     record_text = distribution.read_text("RECORD")
-    record_rows = list(csv.reader(record_text.splitlines()))
+    record_rows = list(iter_record_rows(record_text))
 
     # RECORD generation consumes its input; recovery still needs the journal.
     rows = get_csv_rows_for_installed(

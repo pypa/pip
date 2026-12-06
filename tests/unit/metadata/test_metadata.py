@@ -1,3 +1,5 @@
+import csv
+import io
 import logging
 import os
 from pathlib import Path
@@ -14,7 +16,7 @@ from pip._internal.metadata import (
     get_environment,
     get_wheel_distribution,
 )
-from pip._internal.metadata.base import FilesystemWheel
+from pip._internal.metadata.base import FilesystemWheel, iter_record_rows
 from pip._internal.models.direct_url import DIRECT_URL_METADATA_NAME
 
 from tests.lib.wheel import make_wheel
@@ -173,3 +175,46 @@ def test_iter_all_distributions_warns_on_incomplete_removal(
         "Ignoring incompletely removed distribution ~eftover-1.0.dist-info ("
     )
     assert "previous incomplete installation, and can be deleted" in message
+
+
+@pytest.mark.parametrize(
+    "separator",
+    ["\u2028", "\u2029", "\v", "\f", "\x85", "\x1c", "\x1d", "\x1e"],
+)
+def test_iter_record_rows_keeps_non_csv_line_breaks(separator: str) -> None:
+    """Characters that splitlines() breaks on must stay inside one RECORD row."""
+    path = f"pkg/a{separator}b.txt"
+    record = io.StringIO(newline="")
+    csv.writer(record).writerow([path, "hash", "1"])
+
+    assert list(iter_record_rows(record.getvalue())) == [[path, "hash", "1"]]
+
+
+def test_iter_record_rows_splits_only_on_csv_line_breaks() -> None:
+    text = '"pkg/a,b.txt",hash,1\r\npkg/c.txt,hash,2\n'
+    assert list(iter_record_rows(text)) == [
+        ["pkg/a,b.txt", "hash", "1"],
+        ["pkg/c.txt", "hash", "2"],
+    ]
+
+
+def test_declared_entries_keep_unicode_line_separator(tmp_path: Path) -> None:
+    """Uninstall must not turn the tail of a U+2028 path into another file."""
+    info = tmp_path / "pkg-1.0.dist-info"
+    info.mkdir()
+    info.joinpath("METADATA").write_text(
+        "Metadata-Version: 2.1\nName: pkg\nVersion: 1.0\n",
+        encoding="utf-8",
+    )
+    path = "pkg/a\u2028b.txt"
+    record = io.StringIO(newline="")
+    writer = csv.writer(record)
+    writer.writerow([path, "", ""])
+    writer.writerow(["pkg/c.txt", "", ""])
+    info.joinpath("RECORD").write_text(record.getvalue(), encoding="utf-8", newline="")
+
+    dist = get_directory_distribution(str(info))
+    entries = list(dist.iter_declared_entries() or [])
+    assert entries == [str(Path(path)), str(Path("pkg/c.txt"))]
+    assert "b.txt" not in entries
+    assert str(Path("pkg/a")) not in entries

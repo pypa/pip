@@ -1,0 +1,2 @@
+Fix uninstall removing an extra file when a RECORD path contains a
+Unicode line separator.

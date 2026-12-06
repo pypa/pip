@@ -33,6 +33,7 @@ from pip._internal.operations.install.wheel import (
     RecordPath,
     get_console_script_specs,
 )
+from pip._internal.req.req_uninstall import uninstallation_paths
 from pip._internal.utils.compat import WINDOWS
 from pip._internal.utils.misc import hash_file
 from pip._internal.utils.unpacking import unpack_file
@@ -268,6 +269,49 @@ def test_blocked_preparation_preserves_existing_install(
         )
 
     assert {p: p.read_bytes() for p in installed.rglob("*") if p.is_file()} == before
+
+
+def test_install_keeps_unicode_line_separator_in_record(tmp_path: Path) -> None:
+    """Installing must not record the tail of a U+2028 path as its own file."""
+    separator = "\u2028"
+    record_path = f"pkg/a{separator}b.txt"
+    wheel_path = make_wheel(
+        "pkg",
+        "1.0",
+        extra_files={record_path: "payload\n"},
+    ).save_to_dir(tmp_path)
+    scheme = get_scheme("pkg", home=str(tmp_path / "installed"))
+    purelib = Path(scheme.purelib)
+    planted = purelib / "b.txt"
+    planted.parent.mkdir(parents=True)
+    planted.write_text("not part of the wheel\n", encoding="utf-8")
+
+    wheel.install_wheel("pkg", wheel_path, scheme=scheme, req_description="pkg")
+
+    installed = purelib / "pkg" / f"a{separator}b.txt"
+    assert installed.read_text(encoding="utf-8") == "payload\n"
+    assert planted.read_text(encoding="utf-8") == "not part of the wheel\n"
+
+    record_file = purelib / "pkg-1.0.dist-info" / "RECORD"
+    with record_file.open(newline="", encoding="utf-8") as record:
+        recorded = [row[0] for row in csv.reader(record) if row]
+    assert record_path in recorded
+    assert "b.txt" not in recorded
+    assert "pkg/a" not in recorded
+
+    dist = get_environment([scheme.purelib]).get_distribution("pkg")
+    assert dist is not None
+    assert dist.location is not None
+    entries = list(dist.iter_declared_entries() or [])
+    assert str(Path(record_path)) in entries
+    assert "b.txt" not in entries
+
+    removed = {
+        os.path.normcase(os.path.normpath(path)) for path in uninstallation_paths(dist)
+    }
+    assert os.path.normcase(os.fspath(planted)) not in removed
+    expected = os.path.join(dist.location, str(Path(record_path)))
+    assert os.path.normcase(os.path.normpath(expected)) in removed
 
 
 @pytest.mark.parametrize(
