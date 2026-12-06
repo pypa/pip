@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -7,11 +8,33 @@ import pytest
 from pip._vendor.packaging.requirements import Requirement
 
 from pip._internal.exceptions import InstallationError
+from pip._internal.req import req_install
 from pip._internal.req.constructors import (
     install_req_from_line,
     install_req_from_req_string,
 )
 from pip._internal.req.req_install import InstallRequirement
+
+
+def test_from_path_handles_a_deep_dependency_chain() -> None:
+    names = [f"package-{index}" for index in range(sys.getrecursionlimit() + 1)]
+    requirement = install_req_from_line(names[0], comes_from="requirements.txt")
+    for name in names[1:]:
+        requirement = install_req_from_line(name, comes_from=requirement)
+
+    assert requirement.from_path() == "->".join([*reversed(names), "requirements.txt"])
+
+
+def test_from_path_omits_requirements_beyond_the_display_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(req_install, "_MAX_PROVENANCE_REQUIREMENTS", 2)
+    root = install_req_from_line("root", comes_from="requirements.txt")
+    parent = install_req_from_line("parent", comes_from=root)
+    child = install_req_from_line("child", comes_from=parent)
+
+    assert parent.from_path() == "parent->root->requirements.txt"
+    assert child.from_path() == "child->parent->..."
 
 
 class TestInstallRequirementBuildDirectory:
