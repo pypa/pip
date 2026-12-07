@@ -1544,6 +1544,30 @@ def test_target_upgrade_preserves_wheel_data(
     assert (target / asset).read_text() == "wheel data\n"
 
 
+def test_install_package_with_target_data_under_lib(
+    script: PipTestEnvironment,
+) -> None:
+    """Data files sharing the top-level directory of purelib are installed.
+
+    With --target, purelib is staged under <data>/lib/, so data files in
+    lib/ used to be skipped along with it.
+    """
+    wheel = make_wheel(
+        "datalib",
+        "1.0",
+        extra_data_files={
+            "data/lib/somefile": "somefile\n",
+            "data/lib/sub/other": "other\n",
+        },
+    ).save_to_dir(script.scratch_path)
+    target = script.scratch_path / "target"
+    script.pip_install_local("--target", target, wheel)
+
+    assert (target / "lib" / "somefile").read_text() == "somefile\n"
+    assert (target / "lib" / "sub" / "other").read_text() == "other\n"
+    assert sorted(os.listdir(target / "lib")) == ["somefile", "sub"]
+
+
 @pytest.mark.parametrize("target_option", ["--target", "-t"])
 def test_install_package_to_usersite_with_target_must_fail(
     script: PipTestEnvironment, target_option: str
