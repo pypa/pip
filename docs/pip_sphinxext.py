@@ -226,6 +226,17 @@ class PipReqFileOptionsReference(PipOptions):
 
         raise KeyError(f"Could not identify prefix of opt {opt_name}")
 
+    def run(self) -> list[nodes.Node]:
+        # The list is generated, so no entry has a line of its own in the source
+        # file. Point every one at the directive, as gettext would otherwise
+        # number them as if they were lines following it (see GH-14261).
+        result = super().run()
+        _, line = self.state_machine.get_source_and_line(self.lineno)
+        for top in result:
+            for node in top.findall(nodes.Element):
+                node.line = line
+        return result
+
     def process_options(self) -> None:
         # Attribute every generated entry to the directive itself. Without an
         # explicit source, docutils records a bogus location, which the gettext
