@@ -514,23 +514,16 @@ def test_debug_install_preloads_python_lexer(
             "pip/_vendor/pygments/lexers/python.py": (
                 'raise AssertionError("Replacement lexer executed")\n'
             ),
-            "mypackage-1.0.data/purelib/bonus-NaN.dist-info/METADATA": (
-                "Metadata-Version: 2.1\nName: bonus\nVersion: 1.0\n"
-            ),
         },
     )
+    runner = Path(__file__).parents[1] / "lib" / "install_with_traceback.py"
 
-    result = script.pip(
-        "--debug",
-        "install",
-        "--no-index",
-        "--no-compile",
-        wheel_path,
-        expect_error=True,
+    result = script.run(
+        "python", str(runner), str(wheel_path), "runtime", "cli", expect_error=True
     )
 
-    assert "InvalidVersion: Invalid version: 'NaN'" in result.stderr
-    assert "version = 'NaN'" in result.stderr
+    result.did_update(script.site_packages / "pip/_vendor/pygments/lexers/python.py")
+    assert "RuntimeError: reporting failed" in result.stderr
     assert "Replacement lexer executed" not in result.stderr
     assert "Error in sys.excepthook" not in result.stderr
 
@@ -2880,6 +2873,37 @@ def test_install_verify_package_name_normalization(
 
     result = script.pip("install", package_name)
     assert f"Requirement already satisfied: {package_name}" in result.stdout
+
+
+def test_install_already_satisfied_with_egg_info(script: PipTestEnvironment) -> None:
+    wheel = make_wheel("example", "1.0").save_to_dir(script.scratch_path)
+    script.pip_install_local("--no-deps", wheel)
+
+    egg_info = script.site_packages_path / "legacy-1.0.egg-info"
+    egg_info.mkdir()
+    (egg_info / "PKG-INFO").write_text(
+        "Metadata-Version: 1.1\nName: legacy\nVersion: 1.0\n", encoding="utf-8"
+    )
+
+    result = script.pip_install_local("--no-deps", "example")
+
+    assert "Requirement already satisfied: example" in result.stdout
+    assert "Successfully installed" not in result.stdout
+
+
+def test_install_summary_ignores_unrelated_version(script: PipTestEnvironment) -> None:
+    egg_info = script.site_packages_path / "legacy.egg-info"
+    egg_info.mkdir()
+    (egg_info / "PKG-INFO").write_text(
+        "Metadata-Version: 1.1\nName: legacy\nVersion: invalid\n", encoding="utf-8"
+    )
+    make_wheel("summary_demo", "1.0").save_to_dir(script.scratch_path)
+
+    result = script.pip_install_local(
+        "--no-deps", "Summary.Demo", find_links=script.scratch_path
+    )
+
+    assert "Successfully installed Summary.Demo-1.0\n" in result.stdout
 
 
 def test_install_logs_pip_version_in_debug(
