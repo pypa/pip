@@ -72,6 +72,17 @@ def test_wheel_dist_info_dir_wrong_name(tmpdir: Path, zip_dir: _ZipDir) -> None:
     assert "does not start with 'simple'" in str(e.value)
 
 
+def test_wheel_dist_info_dir_non_normalized_path() -> None:
+    buf = BytesIO()
+    with ZipFile(buf, "w") as z:
+        z.writestr("simple-0.1.dist-info/WHEEL", "Wheel-Version: 1.0\n")
+        z.writestr("./other-0.1.dist-info/entry_points.txt", "")
+    with ZipFile(buf, "r") as z:
+        with pytest.raises(UnsupportedWheel) as e:
+            wheel.wheel_dist_info_dir(z, "simple")
+    assert "multiple .dist-info directories found" in str(e.value)
+
+
 def test_wheel_version_ok(data: TestData) -> None:
     assert wheel.wheel_version(message_from_string("Wheel-Version: 1.9")) == (1, 9)
 

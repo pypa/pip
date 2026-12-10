@@ -1,6 +1,7 @@
 """Support functions for working with wheel files."""
 
 import logging
+import posixpath
 from email.message import Message
 from email.parser import Parser
 from zipfile import BadZipFile, ZipFile
@@ -40,7 +41,7 @@ def wheel_dist_info_dir(source: ZipFile, name: str) -> str:
     it doesn't match the provided name.
     """
     # Zip file path separators must be /
-    subdirs = {p.split("/", 1)[0] for p in source.namelist()}
+    subdirs = {posixpath.normpath(p).split("/", 1)[0] for p in source.namelist()}
 
     info_dirs = [s for s in subdirs if s.endswith(".dist-info")]
 

@@ -1,0 +1,1 @@
+Parse wheel ``RECORD`` files with ``io.StringIO(..., newline="")`` instead of ``str.splitlines()`` so Unicode line separators such as U+2028 cannot split a single entry into multiple paths, and normalize archive member paths when checking ``.dist-info`` directories in ``wheel_dist_info_dir()``.

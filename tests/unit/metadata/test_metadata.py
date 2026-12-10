@@ -173,3 +173,20 @@ def test_iter_all_distributions_warns_on_incomplete_removal(
         "Ignoring incompletely removed distribution ~eftover-1.0.dist-info ("
     )
     assert "previous incomplete installation, and can be deleted" in message
+
+
+def test_iter_declared_entries_record_unicode_line_separator(tmp_path: Path) -> None:
+    dist_info = tmp_path / "pkg-1.0.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: pkg\nVersion: 1.0\n"
+    )
+    (dist_info / "RECORD").write_text(
+        "pkg/a\u2028b.txt,,\npkg-1.0.dist-info/RECORD,,\n", encoding="utf-8"
+    )
+    dist = get_directory_distribution(os.fspath(dist_info))
+    entries = list(dist.iter_declared_entries() or [])
+    assert entries == [
+        str(Path("pkg/a\u2028b.txt")),
+        str(Path("pkg-1.0.dist-info/RECORD")),
+    ]
