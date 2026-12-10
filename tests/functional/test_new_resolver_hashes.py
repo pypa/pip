@@ -106,12 +106,12 @@ def test_no_require_hashes_prefers_user_hash(
             "(2 matches, 0 no digest): discarding no candidates",
         ),
         (
-            # Different hash lists are intersected.
+            # Different hash lists: every line's group must match (#14486).
             """
             base==0.1.0 --hash=sha256:{sdist_hash} --hash=sha256:{wheel_hash}
             base==0.1.0 --hash=sha256:{sdist_hash}
             """,
-            "Checked 2 links for project {name!r} against 1 hashes "
+            "Checked 2 links for project {name!r} against 3 hashes "
             "(1 matches, 0 no digest): discarding 1 non-matches",
         ),
     ],
@@ -177,7 +177,7 @@ def test_new_resolver_hash_intersect_from_constraint(
     )
 
     message = (
-        "Checked 2 links for project {name!r} against 1 hashes "
+        "Checked 2 links for project {name!r} against 3 hashes "
         "(1 matches, 0 no digest): discarding 1 non-matches"
     ).format(name="base")
     assert message in result.stdout, str(result)
@@ -269,10 +269,7 @@ def test_new_resolver_hash_intersect_empty_from_constraint(
         expect_error=True,
     )
 
-    message = (
-        "Hashes are required in --require-hashes mode, but they are missing "
-        "from some requirements."
-    )
+    message = "THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE."
     assert message in result.stderr, str(result)
 
 
@@ -442,4 +439,139 @@ def test_new_resolver_hash_with_extras(script: PipTestEnvironment) -> None:
         parent_without_extra="0.1.0",
         child="0.1.0",
         extra="0.1.0",
+    )
+
+
+def _multi_line_hashes(script: PipTestEnvironment) -> dict[str, str]:
+    """Right/wrong sha256/sha384/sha512 digests for the find-links wheel."""
+    find_links = _create_find_links(script)
+    wheel = find_links.index_html.parent / "base-0.1.0-py3-none-any.whl"
+    # create_basic_wheel_for_package puts wheels in scratch; locate via glob.
+    wheels = sorted(script.scratch_path.glob("base-0.1.0*.whl"))
+    assert wheels, list(script.scratch_path.iterdir())
+    data = wheels[0].read_bytes()
+    return {
+        "find_links": find_links,  # type: ignore[dict-item]
+        "r256": hashlib.sha256(data).hexdigest(),
+        "r384": hashlib.sha384(data).hexdigest(),
+        "r512": hashlib.sha512(data).hexdigest(),
+        "w256": "0" * 64,
+        "w384": "0" * 96,
+    }
+
+
+def _run_multi_line_hash_case(
+    script: PipTestEnvironment,
+    hashes: dict[str, str],
+    requirements: str,
+    constraints: str,
+    expect_error: bool,
+) -> None:
+    find_links = hashes["find_links"]  # type: ignore[assignment]
+    requirements_txt = script.scratch_path / "requirements.txt"
+    requirements_txt.write_text(requirements)
+    constraints_txt = script.scratch_path / "constraints.txt"
+    constraints_txt.write_text(constraints)
+    result = script.pip(
+        "install",
+        "--no-cache-dir",
+        "--no-deps",
+        "--no-index",
+        "--find-links",
+        find_links.index_html,
+        "--constraint",
+        constraints_txt,
+        "--requirement",
+        requirements_txt,
+        expect_error=expect_error,
+    )
+    if expect_error:
+        assert "DO NOT MATCH THE HASHES" in result.stderr, str(result)
+        script.assert_not_installed("base")
+    else:
+        script.assert_installed(base="0.1.0")
+
+
+@pytest.mark.parametrize(
+    "requirements_template,constraints_template,expect_error",
+    [
+        # B1/B2: order independence for requirement lines.
+        (
+            "base==0.1.0 --hash=sha256:{r256}\nbase==0.1.0 --hash=sha256:{w256}\n",
+            "",
+            True,
+        ),
+        (
+            "base==0.1.0 --hash=sha256:{w256}\nbase==0.1.0 --hash=sha256:{r256}\n",
+            "",
+            True,
+        ),
+        # B3: different algorithms across requirement lines.
+        (
+            "base==0.1.0 --hash=sha256:{r256}\nbase==0.1.0 --hash=sha384:{w384}\n",
+            "",
+            True,
+        ),
+        # B4: constraint hash enforced alongside requirement hash.
+        (
+            "base==0.1.0 --hash=sha256:{r256}\n",
+            "base==0.1.0 --hash=sha256:{w256}\n",
+            True,
+        ),
+        # A1: constraint lines with different (right) algorithms install.
+        (
+            "base\n",
+            "base==0.1.0 --hash=sha256:{r256}\nbase==0.1.0 --hash=sha384:{r384}\n",
+            False,
+        ),
+        # A2/A3: one wrong group refuses even if another group matches.
+        (
+            "base\n",
+            "base==0.1.0 --hash=sha256:{w256}\n"
+            "base==0.1.0 --hash=sha384:{w384}\n"
+            "base==0.1.0 --hash=sha512:{r512}\n",
+            True,
+        ),
+        (
+            "base\n",
+            "base==0.1.0 --hash=sha256:{r256}\n"
+            "base==0.1.0 --hash=sha384:{w384}\n"
+            "base==0.1.0 --hash=sha512:{r512}\n",
+            True,
+        ),
+        # Requirement lines with different right algorithms install.
+        (
+            "base==0.1.0 --hash=sha256:{r256}\nbase==0.1.0 --hash=sha384:{r384}\n",
+            "",
+            False,
+        ),
+    ],
+    ids=[
+        "B1-req-right-then-wrong",
+        "B2-req-wrong-then-right",
+        "B3-req-right256-wrong384",
+        "B4-req-right-constraint-wrong",
+        "A1-constraint-right256-right384",
+        "A2-constraint-wrong-wrong-right512",
+        "A3-constraint-right-wrong384-right512",
+        "req-right256-right384",
+    ],
+)
+def test_new_resolver_multi_line_hashes_14486(
+    script: PipTestEnvironment,
+    requirements_template: str,
+    constraints_template: str,
+    expect_error: bool,
+) -> None:
+    """Every line's hash group must match; within a line hashes are alternatives.
+
+    Regression tests for https://github.com/pypa/pip/issues/14486.
+    """
+    hashes = _multi_line_hashes(script)
+    _run_multi_line_hash_case(
+        script,
+        hashes,
+        requirements_template.format(**hashes),
+        constraints_template.format(**hashes),
+        expect_error=expect_error,
     )

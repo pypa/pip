@@ -82,6 +82,7 @@ def make_install_req_from_link(
         constraint=template.constraint,
         hash_options=template.hash_options,
         config_settings=template.config_settings,
+        hash_groups=getattr(template, 'hash_groups', ()),
     )
     ireq.original_link = template.original_link
     ireq.link = link
@@ -106,6 +107,7 @@ def make_install_req_from_editable(
         constraint=template.constraint,
         hash_options=template.hash_options,
         config_settings=template.config_settings,
+        hash_groups=getattr(template, 'hash_groups', ()),
     )
     ireq.extras = template.extras
     return ireq
@@ -128,6 +130,7 @@ def _make_install_req_from_dist(
         constraint=template.constraint,
         hash_options=template.hash_options,
         config_settings=template.config_settings,
+        hash_groups=getattr(template, 'hash_groups', ()),
     )
     ireq.satisfied_by = dist
     return ireq

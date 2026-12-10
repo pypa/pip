@@ -241,6 +241,7 @@ def install_req_from_editable(
     constraint: bool = False,
     user_supplied: bool = False,
     config_settings: dict[str, str | list[str]] | None = None,
+    hash_groups: tuple[dict[str, list[str]], ...] | None = None,
 ) -> InstallRequirement:
     if constraint:
         raise InstallationError("Editable requirements are not allowed as constraints")
@@ -257,6 +258,7 @@ def install_req_from_editable(
         hash_options=hash_options,
         config_settings=config_settings,
         extras=parts.extras,
+        hash_groups=hash_groups,
     )
 
 
@@ -403,6 +405,7 @@ def install_req_from_line(
     line_source: str | None = None,
     user_supplied: bool = False,
     config_settings: dict[str, str | list[str]] | None = None,
+    hash_groups: tuple[dict[str, list[str]], ...] | None = None,
 ) -> InstallRequirement:
     """Creates an InstallRequirement from a name, which might be a
     requirement, directory containing 'setup.py', filename, or URL.
@@ -423,6 +426,7 @@ def install_req_from_line(
         constraint=constraint,
         extras=parts.extras,
         user_supplied=user_supplied,
+        hash_groups=hash_groups,
     )
 
 
@@ -490,6 +494,7 @@ def install_req_from_link_and_ireq(
         hash_options=ireq.hash_options,
         config_settings=ireq.config_settings,
         user_supplied=ireq.user_supplied,
+        hash_groups=getattr(ireq, 'hash_groups', ()),
     )
 
 
@@ -514,6 +519,7 @@ def install_req_drop_extras(ireq: InstallRequirement) -> InstallRequirement:
         config_settings=ireq.config_settings,
         user_supplied=ireq.user_supplied,
         source_link=ireq.source_link,
+        hash_groups=getattr(ireq, 'hash_groups', ()),
     )
 
 

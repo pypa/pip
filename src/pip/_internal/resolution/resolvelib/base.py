@@ -10,7 +10,11 @@ from pip._vendor.packaging.version import Version
 
 from pip._internal.models.link import Link, links_equivalent
 from pip._internal.req.req_install import InstallRequirement
-from pip._internal.utils.hashes import Hashes
+from pip._internal.utils.hashes import (
+    Hashes,
+    intersect_hash_options_per_line,
+    merge_hash_groups,
+)
 
 CandidateLookup = tuple[Optional["Candidate"], InstallRequirement | None]
 
@@ -28,20 +32,24 @@ class Constraint:
     hashes: Hashes
     hash_options: dict[str, list[str]]
     links: frozenset[Link]
+    hash_groups: tuple[dict[str, list[str]], ...] = ()
 
     @classmethod
     def empty(cls) -> Constraint:
-        return Constraint(SpecifierSet(), Hashes(), {}, frozenset())
+        return Constraint(SpecifierSet(), Hashes(), {}, frozenset(), ())
 
     @classmethod
     def from_ireq(cls, ireq: InstallRequirement) -> Constraint:
         links = frozenset([ireq.link]) if ireq.link else frozenset()
         hash_options = {alg: list(v) for alg, v in ireq.hash_options.items()}
+        hashes = ireq.hashes(trust_internet=False)
+        groups = (hashes.allowed,) if hashes else ()
         return Constraint(
             ireq.specifier,
-            ireq.hashes(trust_internet=False),
+            hashes,
             hash_options,
             links,
+            groups,
         )
 
     def __bool__(self) -> bool:
@@ -51,20 +59,34 @@ class Constraint:
         if not isinstance(other, InstallRequirement):
             return NotImplemented
         specifier = self.specifier & other.specifier
-        hashes = self.hashes & other.hashes(trust_internet=False)
-        if not self.hash_options:
-            hash_options = {alg: list(v) for alg, v in other.hash_options.items()}
-        elif not other.hash_options:
-            hash_options = {alg: list(v) for alg, v in self.hash_options.items()}
-        else:
-            hash_options = {
-                alg: [v for v in other.hash_options[alg] if v in self.hash_options[alg]]
-                for alg in self.hash_options.keys() & other.hash_options.keys()
-            }
+        other_hashes = other.hashes(trust_internet=False)
+        # Grouped: every line's hashes must match (issue #14486).
+        # hash_options keeps per-algorithm intersection keeping
+        # single-line algorithms, so the pin shim still triggers.
+        existing_groups = list(self.hash_groups) or (
+            [self.hashes.allowed] if self.hashes else []
+        )
+        new_groups = list(existing_groups)
+        if other_hashes:
+            new_groups.append(other_hashes.allowed)
+        hashes = merge_hash_groups(new_groups)
+        hash_options = intersect_hash_options_per_line(
+            [*existing_groups, other_hashes.allowed] if (self.hash_options or other.hash_options) else []
+        ) if (self.hash_options or other.hash_options) else {}
+        # Fallback for case where groups derived only from hash_options
+        # without URL hashes: intersect over hash_options dicts directly.
+        if (self.hash_options or other.hash_options) and not existing_groups and not other_hashes:
+            hash_options = intersect_hash_options_per_line(
+                [self.hash_options, other.hash_options]
+            )
+        elif self.hash_options and other.hash_options and not new_groups:
+            hash_options = intersect_hash_options_per_line(
+                [self.hash_options, other.hash_options]
+            )
         links = self.links
         if other.link:
             links = links.union([other.link])
-        return Constraint(specifier, hashes, hash_options, links)
+        return Constraint(specifier, hashes, hash_options, links, tuple(new_groups) if new_groups else ())
 
     def is_satisfied_by(self, candidate: Candidate) -> bool:
         # Reject if there are any mismatched URL constraints on this package.

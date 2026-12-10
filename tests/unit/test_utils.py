@@ -28,7 +28,12 @@ from pip._internal.utils.glibc import (
     glibc_version_string_confstr,
     glibc_version_string_ctypes,
 )
-from pip._internal.utils.hashes import Hashes, MissingHashes
+from pip._internal.utils.hashes import (
+    Hashes,
+    MissingHashes,
+    intersect_hash_options_per_line,
+    merge_hash_groups,
+)
 from pip._internal.utils.misc import (
     HiddenText,
     build_netloc,
@@ -469,6 +474,43 @@ class TestHashes:
         cache = {}
         cache[Hashes({"sha256": ["ab", "cd"]})] = 42
         assert cache[Hashes({"sha256": ["ab", "cd"]})] == 42
+
+    def test_grouped_every_group_must_match(self) -> None:
+        # Issue #14486: hashes within a group are alternatives, but
+        # every group must match.
+        import hashlib
+
+        data = b"hello"
+        right256 = hashlib.sha256(data).hexdigest()
+        right384 = hashlib.sha384(data).hexdigest()
+        wrong = "0" * 64
+        grouped = merge_hash_groups(
+            [{"sha256": [right256]}, {"sha384": [right384]}]
+        )
+        grouped.check_against_file(BytesIO(data))
+        assert grouped.digest_count == 2
+        assert grouped.is_hash_allowed("sha256", right256)
+        assert grouped.has_one_of(
+            {"sha256": right256, "sha384": right384}
+        )
+        # One wrong group refuses even though another matches.
+        bad = merge_hash_groups([{"sha256": [right256]}, {"sha256": [wrong]}])
+        with pytest.raises(HashMismatch):
+            bad.check_against_file(BytesIO(data))
+        assert not bad.has_one_of({"sha256": right256})
+        # Within-group alternatives still pass.
+        alt = merge_hash_groups([{"sha256": [wrong, right256]}])
+        alt.check_against_file(BytesIO(data))
+
+    def test_intersect_hash_options_per_line_keeps_single_line_algs(self) -> None:
+        result = intersect_hash_options_per_line(
+            [{"sha256": ["aa"]}, {"sha384": ["bb"]}]
+        )
+        assert result == {"sha256": ["aa"], "sha384": ["bb"]}
+        result2 = intersect_hash_options_per_line(
+            [{"sha256": ["aa", "bb"]}, {"sha256": ["bb"]}]
+        )
+        assert result2 == {"sha256": ["bb"]}
 
     def test_has_one_of(self) -> None:
         hashes = Hashes({"sha256": ["abcd", "efgh"], "sha384": ["ijkl"]})

@@ -45,7 +45,7 @@ from pip._internal.req.req_install import (
 )
 from pip._internal.resolution.base import InstallRequirementProvider
 from pip._internal.utils.compatibility_tags import get_supported
-from pip._internal.utils.hashes import Hashes
+from pip._internal.utils.hashes import Hashes, merge_hash_groups
 from pip._internal.utils.packaging import get_requirement, requirement_without_marker
 from pip._internal.utils.virtualenv import running_under_virtualenv
 
@@ -222,6 +222,39 @@ class Factory:
 
             return self._editable_candidate_cache[link]
         else:
+            # Cache key must distinguish differing hash groups (issue
+            # #14486): a candidate built for one line could otherwise be
+            # reused for a later line with stricter hashes, and its
+            # already-checked (single-group) ireq would win.
+            _hg = getattr(template, "hash_groups", ())
+            _cache_link = link
+            if _hg or template.hash_options:
+                # Use a tuple key via a wrapper dict key: encode in a
+                # secondary cache keyed by (link, groups).
+                _key = (
+                    link,
+                    tuple(sorted((a, tuple(v)) for a, v in template.hash_options.items())),
+                    tuple(tuple(sorted((a, tuple(v)) for a, v in g.items())) for g in _hg),
+                )
+                if _key not in self._link_candidate_cache:  # type: ignore[attr-defined]
+                    try:
+                        self._link_candidate_cache[_key] = LinkCandidate(  # type: ignore[index]
+                            link,
+                            template,
+                            factory=self,
+                            name=name,
+                            version=version,
+                        )
+                    except MetadataInconsistent as e:
+                        logger.info(
+                            "Discarding [blue underline]%s[/]: [yellow]%s[reset]",
+                            escape(str(link)),
+                            escape(str(e)),
+                            extra={"markup": True},
+                        )
+                        self._build_failures[link] = e
+                        return None
+                return self._link_candidate_cache[_key]  # type: ignore[index]
             if link not in self._link_candidate_cache:
                 try:
                     self._link_candidate_cache[link] = LinkCandidate(
@@ -250,6 +283,7 @@ class Factory:
         prefers_installed: bool,
         incompatible_ids: set[int],
         constraint_hash_options: dict[str, list[str]] | None = None,
+        constraint_hash_groups: tuple[dict[str, list[str]], ...] = (),
     ) -> Iterable[Candidate]:
         if not ireqs:
             return ()
@@ -260,9 +294,34 @@ class Factory:
         # Hopefully the Project model can correct this mismatch in the future.
         template = ireqs[0]
         assert template.req, "Candidates found on index must be PEP 508"
-        if (
+        # Collect per-line hash groups from all ireqs + constraints (14486).
+        _line_groups: list[dict[str, list[str]]] = []
+        for _ir in ireqs:
+            _h = _ir.hashes(trust_internet=False)
+            if _h:
+                _line_groups.append(_h.allowed)
+            for _g in getattr(_ir, "hash_groups", ()):
+                if _g:
+                    _line_groups.append(dict(_g))
+        # Constraint groups come from constraint_hash_groups if given,
+        # else from the incoming `hashes` argument (grouped Constraint).
+        if constraint_hash_groups:
+            _line_groups.extend(dict(g) for g in constraint_hash_groups if g)
+        elif hashes:
+            _line_groups.extend(g for g in hashes._groups)  # noqa: SLF001
+        _merged_groups = merge_hash_groups(_line_groups)
+        # Template copy carrying all groups so prepare checks every line.
+        # hash_options holds the first group; the rest live in
+        # hash_groups (``hashes()`` merges them, every group must match).
+        # A non-empty hash_options also triggers the pin shim in
+        # ``make_install_req_from_link`` for unpinned requirements whose
+        # hashes come only from constraints (issue #14486 case A1).
+        if _line_groups:
+            template = copy.copy(template)
+            template.hash_options = {k: list(v) for k, v in _line_groups[0].items()}
+            template.hash_groups = tuple(dict(g) for g in _line_groups[1:])
+        elif (
             constraint_hash_options
-            and not template.hash_options
             and any(constraint_hash_options.values())
         ):
             template = copy.copy(template)
@@ -276,8 +335,8 @@ class Factory:
         for ireq in ireqs:
             assert ireq.req, "Candidates found on index must be PEP 508"
             specifier &= ireq.req.specifier
-            hashes &= ireq.hashes(trust_internet=False)
             extras |= frozenset(ireq.extras)
+        hashes = _merged_groups
 
         def _get_installed_candidate() -> Candidate | None:
             """Get the candidate for the currently-installed version."""
@@ -478,6 +537,7 @@ class Factory:
                 prefers_installed,
                 incompat_ids,
                 constraint.hash_options,
+                getattr(constraint, 'hash_groups', ()),
             )
 
         return (

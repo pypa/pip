@@ -80,6 +80,7 @@ class InstallRequirement:
         constraint: bool = False,
         extras: Collection[str] = (),
         user_supplied: bool = False,
+        hash_groups: tuple[dict[str, list[str]], ...] | None = None,
     ) -> None:
         assert req is None or isinstance(req, Requirement), req
         self.req = req
@@ -144,6 +145,9 @@ class InstallRequirement:
         self.install_succeeded: bool | None = None
         # Supplied options
         self.hash_options = hash_options if hash_options else {}
+        # Additional per-line hash groups that must each match (issue
+        # #14486). Empty for ordinary single-line requirements.
+        self.hash_groups: tuple[dict[str, list[str]], ...] = hash_groups or ()
         self.config_settings = config_settings
         # Set to True after successful preparation of this requirement
         self.prepared = False
@@ -333,6 +337,14 @@ class InstallRequirement:
         if link and link.hash:
             assert link.hash_name is not None
             good_hashes.setdefault(link.hash_name, []).append(link.hash)
+        if self.hash_groups:
+            from pip._internal.utils.hashes import merge_hash_groups
+
+            groups: list[dict[str, list[str]]] = []
+            if good_hashes:
+                groups.append(dict(good_hashes))
+            groups.extend(self.hash_groups)
+            return merge_hash_groups(groups)
         return Hashes(good_hashes)
 
     def from_path(self) -> str | None:

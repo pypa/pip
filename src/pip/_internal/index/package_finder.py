@@ -329,11 +329,20 @@ def filter_unallowed_hashes(
     # Collect the non-matches for logging purposes.
     non_matches = []
     match_count = 0
+    groups = hashes._groups  # noqa: SLF001
     for candidate in candidates:
         link = candidate.link
         if not link.has_hash:
             pass
-        elif link.is_hash_allowed(hashes=hashes):
+        elif len(groups) <= 1:
+            if link.is_hash_allowed(hashes=hashes):
+                match_count += 1
+            else:
+                non_matches.append(candidate)
+                continue
+        elif all(
+            link.is_hash_allowed(hashes=Hashes(group)) for group in groups
+        ):
             match_count += 1
         else:
             non_matches.append(candidate)
