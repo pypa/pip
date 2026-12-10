@@ -267,8 +267,11 @@ class _SSLContextAdapterMixin:
         # context here too. https://github.com/pypa/pip/issues/13288
         if self._ssl_context is not None:
             proxy_kwargs.setdefault("ssl_context", self._ssl_context)
-            if self._use_ssl_context_for_proxy:
-                # Leave this unset when urllib3 must apply a custom proxy CA bundle.
+            if self._use_ssl_context_for_proxy and not proxy.lower().startswith(
+                "socks"
+            ):
+                # Leave this unset when urllib3 must apply a custom proxy CA bundle
+                # or for SOCKS proxies (SOCKSProxyManager does not accept it).
                 proxy_kwargs.setdefault("proxy_ssl_context", self._ssl_context)
         return super().proxy_manager_for(proxy, **proxy_kwargs)  # type: ignore[misc]
 
