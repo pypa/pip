@@ -421,6 +421,12 @@ class BaseDistribution(Protocol):
         return self.metadata.get("Name", self.canonical_name)
 
     @property
+    def raw_requires_python(self) -> str | None:
+        """Raw value of "Requires-Python:" in distribution metadata, or None."""
+        value = self.metadata.get("Requires-Python")
+        return str(value) if value is not None else None
+
+    @property
     def requires_python(self) -> SpecifierSet:
         """Value of "Requires-Python:" in distribution metadata.
 

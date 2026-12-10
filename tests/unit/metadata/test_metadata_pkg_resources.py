@@ -98,6 +98,36 @@ def test_wheel_metadata_works() -> None:
     ]
     assert metadata.as_string() == dist.metadata.as_string()
     assert SpecifierSet(requires_python) == dist.requires_python
+    assert dist.raw_requires_python == requires_python
+
+
+@pytest.mark.parametrize(
+    "requires_python, expected_raw, expected_spec",
+    [
+        (None, None, SpecifierSet()),
+        (">=3", ">=3", SpecifierSet(">=3")),
+        (">=3.14.*", ">=3.14.*", SpecifierSet()),
+    ],
+)
+def test_raw_requires_python(
+    requires_python: str | None,
+    expected_raw: str | None,
+    expected_spec: SpecifierSet,
+) -> None:
+    metadata = email.message.Message()
+    metadata["Name"] = "pkg"
+    metadata["Version"] = "1.0.0"
+    if requires_python is not None:
+        metadata["Requires-Python"] = requires_python
+    dist = Distribution(
+        pkg_resources.DistInfoDistribution(
+            location="<in-memory>",
+            metadata=InMemoryMetadata({"METADATA": metadata.as_bytes()}, "<in-memory>"),
+            project_name="pkg",
+        )
+    )
+    assert dist.raw_requires_python == expected_raw
+    assert dist.requires_python == expected_spec
 
 
 def test_wheel_metadata_throws_on_bad_unicode() -> None:

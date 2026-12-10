@@ -405,6 +405,98 @@ def test_new_resolver_requires_python_error(script: PipTestEnvironment) -> None:
     assert message in result.stderr, str(result)
 
 
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        [],
+        ["--use-deprecated=legacy-resolver"],
+    ],
+)
+@pytest.mark.parametrize("ignore_requires_python", [False, True])
+def test_invalid_requires_python_wheel(
+    script: PipTestEnvironment,
+    extra_args: list[str],
+    ignore_requires_python: bool,
+) -> None:
+    create_basic_wheel_for_package(
+        script,
+        "base",
+        "0.1.0",
+        requires_python=">=3.14.*",
+    )
+    args: list[str] = [
+        "install",
+        "--no-cache-dir",
+        "--no-index",
+        "--find-links",
+        str(script.scratch_path),
+        *extra_args,
+        "base",
+    ]
+    if ignore_requires_python:
+        args.append("--ignore-requires-python")
+        script.pip(*args, allow_stderr_warning=True)
+        script.assert_installed(base="0.1.0")
+    else:
+        result = script.pip(*args, expect_error=True)
+        assert ">=3.14.*" in result.stderr, str(result)
+        script.assert_not_installed("base")
+
+
+@pytest.mark.parametrize("ignore_requires_python", [False, True])
+def test_new_resolver_invalid_index_requires_python(
+    script: PipTestEnvironment,
+    ignore_requires_python: bool,
+) -> None:
+    wheel = create_basic_wheel_for_package(script, "base", "0.1.0")
+    index_html = script.scratch_path / "index.html"
+    index_html.write_text(
+        f'<a href="{wheel.name}" data-requires-python="&gt;=3.14.*">{wheel.name}</a>\n'
+    )
+    args = [
+        "install",
+        "--no-cache-dir",
+        "--no-index",
+        "--find-links",
+        str(index_html),
+        "base",
+    ]
+    if ignore_requires_python:
+        args.append("--ignore-requires-python")
+        script.pip(*args)
+        script.assert_installed(base="0.1.0")
+    else:
+        result = script.pip(*args, expect_error=True)
+        assert ">=3.14.*" in result.stderr, str(result)
+        script.assert_not_installed("base")
+
+
+def test_new_resolver_invalid_requires_python_backtracks(
+    script: PipTestEnvironment,
+) -> None:
+    create_basic_wheel_for_package(
+        script,
+        "base",
+        "0.2.0",
+        requires_python=">=3.14.*",
+    )
+    create_basic_wheel_for_package(
+        script,
+        "base",
+        "0.1.0",
+        requires_python=">=3.0",
+    )
+    script.pip(
+        "install",
+        "--no-cache-dir",
+        "--no-index",
+        "--find-links",
+        script.scratch_path,
+        "base",
+    )
+    script.assert_installed(base="0.1.0")
+
+
 def test_new_resolver_requires_python_ok_with_python_version_flag(
     script: PipTestEnvironment,
 ) -> None:

@@ -71,23 +71,26 @@ def _check_dist_requires_python(
     :raises UnsupportedPythonVersion: When the given Python version isn't
         compatible.
     """
-    # This idiosyncratically converts the SpecifierSet to str and let
-    # check_requires_python then parse it again into SpecifierSet. But this
-    # is the legacy resolver so I'm just not going to bother refactoring.
     try:
-        requires_python = str(dist.requires_python)
+        requires_python = dist.raw_requires_python
     except FileNotFoundError as e:
         raise NoneMetadataError(dist, str(e))
+    if requires_python is None:
+        return
     try:
         is_compatible = check_requires_python(
             requires_python,
             version_info=version_info,
         )
     except specifiers.InvalidSpecifier as exc:
-        logger.warning(
-            "Package %r has an invalid Requires-Python: %s", dist.raw_name, exc
+        if ignore_requires_python:
+            logger.warning(
+                "Package %r has an invalid Requires-Python: %s", dist.raw_name, exc
+            )
+            return
+        raise UnsupportedPythonVersion(
+            f"Package {dist.raw_name!r} has an invalid Requires-Python: {exc}"
         )
-        return
 
     if is_compatible:
         return

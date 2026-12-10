@@ -267,7 +267,9 @@ class _InstallRequirementBackedCandidate(Candidate):
     def iter_dependencies(self, with_requires: bool) -> Iterable[Requirement | None]:
         # Emit the Requires-Python requirement first to fail fast on
         # unsupported candidates and avoid pointless downloads/preparation.
-        yield self._factory.make_requires_python_requirement(self.dist.requires_python)
+        yield self._factory.make_requires_python_requirement(
+            self.dist.raw_requires_python
+        )
         requires = self.dist.iter_dependencies() if with_requires else ()
         for r in requires:
             yield from self._factory.make_requirements_from_spec(str(r), self._ireq)
