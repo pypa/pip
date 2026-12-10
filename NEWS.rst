@@ -9,6 +9,15 @@
 
 .. towncrier release notes start
 
+26.3.1 (2026-12-10)
+===================
+
+Bug Fixes
+---------
+
+- Fix wheel installation when Python uses the ``distutils`` install scheme.
+- Fix an import error on no-op installs with legacy ``.egg-info`` metadata. (`#14483 <https://github.com/pypa/pip/issues/14483>`_)
+
 26.3 (2026-11-02)
 =================
 
