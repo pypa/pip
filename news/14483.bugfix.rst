@@ -1,1 +1,0 @@
-Fix an import error on no-op installs with legacy ``.egg-info`` metadata.
