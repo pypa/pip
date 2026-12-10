@@ -47,6 +47,7 @@ from tests.lib.server import (
     package_page,
     server_running,
 )
+from tests.lib.venv import VirtualEnvironment
 from tests.lib.wheel import make_wheel
 
 
@@ -495,6 +496,21 @@ def test_install_preloads_traceback_dependencies(
     assert result.returncode == UNKNOWN_ERROR
     assert expected in result.stderr
     assert "Blocked import" not in result.stderr
+
+
+@pytest.mark.skipif(
+    sys.version_info >= (3, 12), reason="requires the standard library distutils"
+)
+def test_install_with_distutils_scheme(
+    script: PipTestEnvironment, virtualenv: VirtualEnvironment
+) -> None:
+    # Apply the distributor override before pip selects its installation scheme.
+    virtualenv.sitecustomize = "import sysconfig\nsysconfig._PIP_USE_SYSCONFIG = False"
+    wheel = make_wheel("example", "1.0").save_to_dir(script.scratch_path)
+
+    script.pip_install_local(wheel)
+
+    script.assert_installed(example="1.0")
 
 
 def test_debug_install_preloads_python_lexer(
