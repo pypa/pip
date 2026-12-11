@@ -1,0 +1,1 @@
+Pass ``--`` before positional arguments when invoking the ``keyring`` CLI in ``KeyRingCliProvider``.
