@@ -36,11 +36,11 @@
       "version": "1.9.0"
     },
     {
-      "bom-ref": "pkg:pypi/idna@3.20",
+      "bom-ref": "pkg:pypi/idna@3.22",
       "name": "idna",
-      "purl": "pkg:pypi/idna@3.20",
+      "purl": "pkg:pypi/idna@3.22",
       "type": "library",
-      "version": "3.20"
+      "version": "3.22"
     },
     {
       "bom-ref": "pkg:pypi/msgpack@1.2.4",
@@ -141,7 +141,7 @@
         "pkg:pypi/certifi@2026.11.20",
         "pkg:pypi/distlib@0.4.5",
         "pkg:pypi/distro@1.9.0",
-        "pkg:pypi/idna@3.20",
+        "pkg:pypi/idna@3.22",
         "pkg:pypi/msgpack@1.2.4",
         "pkg:pypi/packaging@26.4",
         "pkg:pypi/platformdirs@4.14.5",
@@ -171,7 +171,7 @@
       "ref": "pkg:pypi/distro@1.9.0"
     },
     {
-      "ref": "pkg:pypi/idna@3.20"
+      "ref": "pkg:pypi/idna@3.22"
     },
     {
       "ref": "pkg:pypi/msgpack@1.2.4"
