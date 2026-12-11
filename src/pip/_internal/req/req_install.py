@@ -21,6 +21,7 @@ from pip._vendor.packaging.version import parse as parse_version
 from pip._vendor.pyproject_hooks import BuildBackendHookCaller
 
 from pip._internal.build_env import BuildEnvironment, NoOpBuildEnvironment
+from pip._internal.cli.terminal import StyledText
 from pip._internal.exceptions import InstallationError, PreviousBuildDirError
 from pip._internal.locations import get_scheme
 from pip._internal.metadata import (
@@ -183,7 +184,7 @@ class InstallRequirement:
         self._archive_source: Path | None = None
 
     def __str__(self) -> str:
-        return self._format()
+        return self._format(self.req)
 
     def format_without_marker(self) -> str:
         """Like ``str(self)``, but without the requirement's environment marker.
@@ -191,32 +192,56 @@ class InstallRequirement:
         For error messages, where markers such as ``extra == "foo"`` are noise.
         ``self.req`` and ``self.markers`` are not modified.
         """
-        return self._format(include_marker=False)
+        req = self.req
+        if req and req.marker:
+            req = requirement_without_marker(req)
+        return self._format(req)
 
-    def _format(self, include_marker: bool = True) -> str:
-        if self.req:
-            req = self.req if include_marker else requirement_without_marker(self.req)
-            s = redact_auth_from_requirement(req)
+    def _format(self, req: Requirement | None) -> str:
+        if req:
+            text = redact_auth_from_requirement(req)
             if self.link:
-                s += f" from {redact_auth_from_url(self.link.url)}"
+                text += f" from {self.link.redacted_url}"
         elif self.link:
-            s = redact_auth_from_url(self.link.url)
+            text = self.link.redacted_url
         else:
-            s = "<InstallRequirement>"
+            text = "<InstallRequirement>"
+        return self._with_origin(text)
+
+    def format_for_diagnostic(self) -> StyledText:
+        if not self.link:
+            return StyledText(str(self))
+
+        source = StyledText(self.link.redacted_url, "url")
+        if self.req:
+            requirement = redact_auth_from_requirement(self.req)
+            if self.req.url:
+                # The named reference can point somewhere other than the selected link.
+                url = redact_auth_from_url(self.req.url)
+                before, _, after = requirement.partition(f" @ {url}")
+                name = StyledText.from_parts(before + " @ ", (url, "url"), after)
+            else:
+                name = StyledText(requirement)
+            source = StyledText.from_parts(name, " from ", source)
+
+        source.append(self._with_origin(""))
+        return source
+
+    def _with_origin(self, text: str) -> str:
         if self.satisfied_by is not None:
             if self.satisfied_by.location is not None:
                 location = display_path(self.satisfied_by.location)
             else:
                 location = "<memory>"
-            s += f" in {location}"
+            text += f" in {location}"
         if self.comes_from:
             if isinstance(self.comes_from, str):
                 comes_from: str | None = self.comes_from
             else:
                 comes_from = self.comes_from.from_path()
             if comes_from:
-                s += f" (from {comes_from})"
-        return s
+                text += f" (from {comes_from})"
+        return text
 
     def __repr__(self) -> str:
         return (
@@ -509,9 +534,7 @@ class InstallRequirement:
         After calling this routine, all of the attributes related to PEP 517
         processing for this requirement have been set.
         """
-        pyproject_toml_data = load_pyproject_toml(
-            self.pyproject_toml_path, self.setup_py_path, str(self)
-        )
+        pyproject_toml_data = load_pyproject_toml(self)
         assert pyproject_toml_data
         requires, backend, check, backend_path = pyproject_toml_data
         self.requirements_to_check = check

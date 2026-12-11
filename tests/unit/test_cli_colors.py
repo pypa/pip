@@ -1,4 +1,4 @@
-import optparse
+import io
 
 import pytest
 
@@ -23,17 +23,20 @@ def test_option_error_usage_is_rendered(capsys: pytest.CaptureFixture[str]) -> N
     assert "\\[options]" not in stderr
 
 
-def test_color_formatter_option_strings() -> None:
-    formatter = pip._internal.cli.parser.PrettyHelpFormatter()
-    strs = formatter.format_option_strings(
-        optparse.Option(
-            "--test-option",
-            "-t",
-            help="A test option for colors",
-        )
+def test_color_formatter_option_strings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("TTY_COMPATIBLE", "1")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("PIP_NO_COLOR", raising=False)
+    parser = pip._internal.cli.parser.ConfigOptionParser(
+        name="test", formatter=pip._internal.cli.parser.PrettyHelpFormatter()
     )
+    parser.add_option("--test-option", "-t", help="A test option for colors")
+    stream = io.StringIO()
+
+    parser.print_help(stream)
 
     assert (
-        "[optparse.shortargs]-t[/], [optparse.longargs]--test-option[/]"
-        " [optparse.metavar]<test_option>[/]" == strs
-    )
+        "\x1b[32m-t\x1b[0m, \x1b[36m--test-option\x1b[0m "
+        "\x1b[33m<test_option>\x1b[0m"
+    ) in stream.getvalue()
