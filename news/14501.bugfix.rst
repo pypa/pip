@@ -1,0 +1,4 @@
+Stop treating a directory whose name merely starts with the environment prefix,
+the user site directory or the site-packages directory as being inside it. This
+made ``pip uninstall`` remove files from a sibling environment and reported such
+a distribution as local in ``pip list``/``pip freeze``.
