@@ -95,19 +95,20 @@ def _check_dist_requires_python(
     if is_compatible:
         return
 
+    normalized_requires_python = str(specifiers.SpecifierSet(requires_python))
     version = ".".join(map(str, version_info))
     if ignore_requires_python:
         logger.debug(
             "Ignoring failed Requires-Python check for package %r: %s not in %r",
             dist.raw_name,
             version,
-            requires_python,
+            normalized_requires_python,
         )
         return
 
     raise UnsupportedPythonVersion(
         f"Package {dist.raw_name!r} requires a different Python: "
-        f"{version} not in {requires_python!r}"
+        f"{version} not in {normalized_requires_python!r}"
     )
 
 
