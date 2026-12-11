@@ -226,21 +226,18 @@ class TestCheckDistRequiresPython:
         )
         assert len(caplog.records) == 0
 
-    def test_invalid_requires_python(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_invalid_requires_python(self) -> None:
         """
         Test a dist with an invalid Requires-Python.
         """
-        caplog.set_level(logging.DEBUG)
         dist = make_fake_dist(requires_python="invalid")
-        _check_dist_requires_python(
-            dist,
-            version_info=(3, 6, 5),
-            ignore_requires_python=False,
-        )
-        assert len(caplog.records) == 1
-        record = caplog.records[0]
-        assert record.levelname == "WARNING"
-        assert record.message == (
+        with pytest.raises(UnsupportedPythonVersion) as exc:
+            _check_dist_requires_python(
+                dist,
+                version_info=(3, 6, 5),
+                ignore_requires_python=False,
+            )
+        assert str(exc.value) == (
             "Package 'my-project' has an invalid Requires-Python: "
             "Invalid specifier: 'invalid'"
         )

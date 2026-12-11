@@ -158,23 +158,32 @@ class SpecifierWithoutExtrasRequirement(SpecifierRequirement):
 class RequiresPythonRequirement(Requirement):
     """A requirement representing Requires-Python metadata."""
 
-    def __init__(self, specifier: SpecifierSet, match: Candidate) -> None:
+    def __init__(
+        self,
+        specifier: SpecifierSet,
+        match: Candidate,
+        raw_specifier: str | None = None,
+    ) -> None:
         self.specifier = specifier
-        self._specifier_string = str(specifier)  # for faster __eq__
+        self._specifier_string = (
+            raw_specifier if raw_specifier is not None else str(specifier)
+        )  # for faster __eq__
         self._hash: int | None = None
         self._candidate = match
 
         # Pre-compute candidate lookup to avoid repeated specifier checks
-        if specifier.contains(match.version, prereleases=True):
+        if raw_specifier is None and specifier.contains(
+            match.version, prereleases=True
+        ):
             self._candidate_lookup: CandidateLookup = (match, None)
         else:
             self._candidate_lookup = (None, None)
 
     def __str__(self) -> str:
-        return f"Python {self.specifier}"
+        return f"Python {self._specifier_string}"
 
     def __repr__(self) -> str:
-        return f"{self.__class__.__name__}({str(self.specifier)!r})"
+        return f"{self.__class__.__name__}({self._specifier_string!r})"
 
     def __hash__(self) -> int:
         if self._hash is not None:

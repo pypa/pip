@@ -6,6 +6,7 @@ from unittest import mock
 
 import pytest
 
+from pip._vendor.packaging.specifiers import SpecifierSet
 from pip._vendor.packaging.utils import NormalizedName, canonicalize_name
 
 from pip._internal.metadata import (
@@ -173,3 +174,33 @@ def test_iter_all_distributions_warns_on_incomplete_removal(
         "Ignoring incompletely removed distribution ~eftover-1.0.dist-info ("
     )
     assert "previous incomplete installation, and can be deleted" in message
+
+
+@pytest.mark.parametrize(
+    "requires_python, expected_raw, expected_spec",
+    [
+        (None, None, SpecifierSet()),
+        (">=3", ">=3", SpecifierSet(">=3")),
+        (">=3.14.*", ">=3.14.*", SpecifierSet()),
+    ],
+)
+def test_raw_requires_python(
+    tmp_path: Path,
+    requires_python: str | None,
+    expected_raw: str | None,
+    expected_spec: SpecifierSet,
+) -> None:
+    from pip._internal.metadata.importlib._dists import (
+        Distribution as ImportlibDistribution,
+    )
+
+    dist_info = tmp_path / "pkg-1.0.0.dist-info"
+    dist_info.mkdir()
+    metadata = "Metadata-Version: 2.1\nName: pkg\nVersion: 1.0.0\n"
+    if requires_python is not None:
+        metadata += f"Requires-Python: {requires_python}\n"
+    (dist_info / "METADATA").write_text(metadata, encoding="utf-8")
+
+    dist = ImportlibDistribution.from_directory(str(dist_info))
+    assert dist.raw_requires_python == expected_raw
+    assert dist.requires_python == expected_spec
