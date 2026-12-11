@@ -371,6 +371,17 @@ def normalize_path(path: str, resolve_symlinks: bool = True) -> str:
     return os.path.normcase(path)
 
 
+def is_path_within(directory: str, path: str) -> bool:
+    """
+    Return True if path is directory itself or sits inside it.
+
+    Both arguments are expected to come from normalize_path. The separator
+    os.path.join() appends keeps a sibling directory whose name merely
+    starts with directory from matching, and is omitted for a root.
+    """
+    return path == directory or path.startswith(os.path.join(directory, ""))
+
+
 def splitext(path: str) -> tuple[str, str]:
     """Like os.path.splitext, but take off .tar too"""
     base, ext = posixpath.splitext(path)
@@ -408,7 +419,7 @@ def is_local(path: str) -> bool:
     """
     if not running_under_virtualenv():
         return True
-    return path.startswith(normalize_path(sys.prefix))
+    return is_path_within(normalize_path(sys.prefix), path)
 
 
 def write_output(msg: Any, *args: Any) -> None:
