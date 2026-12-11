@@ -1,0 +1,1 @@
+Show the ``-r`` hint for requirements files whose first requirement uses a line continuation without a preceding space.
