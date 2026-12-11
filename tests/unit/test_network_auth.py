@@ -520,6 +520,7 @@ class KeyringSubprocessResult(KeyringModuleV2):
         assert env["PYTHONIOENCODING"] == "utf-8"
         assert check is None
         assert cmd.pop(0) == "get"
+        assert cmd.pop(0) == "--"
 
         # Return the same error message as an old keyring version, if requested
         if self.old_version:
@@ -561,6 +562,7 @@ class KeyringSubprocessResult(KeyringModuleV2):
         check: bool | None = None,
     ) -> None:
         assert cmd.pop(0) == "set"
+        assert cmd.pop(0) == "--"
         assert stdin is None
         assert stdout is None
         assert stderr is None
@@ -798,3 +800,40 @@ def test_handle_401_extracts_credentials_embedded_in_url(
     scheme, _, encoded = sent_headers["Authorization"].partition(" ")
     assert scheme == "Basic"
     assert base64.b64decode(encoded).decode() == "user:pass"
+
+
+@pytest.mark.parametrize(
+    "service_name, username",
+    [
+        ("example.com", "--keyring-backend=mod.Cls"),
+        ("example.com", "--disable"),
+        ("-service", "-user"),
+    ],
+)
+def test_keyring_cli_separates_options_from_positional_args(
+    monkeypatch: pytest.MonkeyPatch,
+    service_name: str,
+    username: str,
+) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        captured.append(cmd)
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(pip._internal.network.auth.subprocess, "run", fake_run)
+    provider = pip._internal.network.auth.KeyRingCliProvider(cmd="keyring")
+
+    provider.get_auth_info(service_name, username)
+    provider.save_auth_info(service_name, username, "secret")
+
+    assert captured[0] == [
+        "keyring",
+        "--mode=creds",
+        "--output=json",
+        "get",
+        "--",
+        service_name,
+        username,
+    ]
+    assert captured[1] == ["keyring", "set", "--", service_name, username]
