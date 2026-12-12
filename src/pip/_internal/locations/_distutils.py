@@ -20,11 +20,13 @@ import logging
 import os
 import sys
 from distutils.cmd import Command as DistutilsCommand
-from distutils.command.install import SCHEME_KEYS
+
+# Finalizing the install scheme loads the build command under the import guard.
+from distutils.command import build  # noqa: F401
 from distutils.command.install import install as distutils_install_command
 from distutils.sysconfig import get_python_lib
 
-from pip._internal.models.scheme import Scheme
+from pip._internal.models.scheme import SCHEME_KEYS, Scheme
 from pip._internal.utils.compat import WINDOWS
 from pip._internal.utils.virtualenv import running_under_virtualenv
 
