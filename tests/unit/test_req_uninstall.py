@@ -488,27 +488,21 @@ class TestStashedUninstallPathSet:
         actual_paths = compress_for_rename(paths)
         assert set(expected_paths) == set(actual_paths)
 
-    def test_compress_for_rename_preserves_link_target(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Keep a preserved directory while compressing removable children."""
-        paths = [
-            os.path.sep.join(p.split("/"))
-            for p in [
-                "A/B/b.py",
-                "A/B/D/c.py",
-            ]
-        ]
-        preserve = os.path.sep.join("A/B".split("/"))
-        expected = {
-            os.path.sep.join("A/B/b.py".split("/")),
-            os.path.sep.join("A/B/D/".split("/")),
-        }
-        monkeypatch.setattr("os.walk", self.mock_walk)
+    def test_compress_for_rename_preserves_link_target(self, tmp_path: Path) -> None:
+        target = tmp_path / "target"
+        child = target / "child"
+        child.mkdir(parents=True)
+        parent_file = tmp_path / "a.py"
+        target_file = target / "b.py"
+        paths = [parent_file, target_file, child / "c.py"]
+        for path in paths:
+            path.touch()
 
-        actual = compress_for_rename(paths, preserve_directories=[preserve])
+        actual = compress_for_rename(
+            map(str, paths), preserve_directories=[str(target)]
+        )
 
-        assert actual == expected
+        assert actual == {str(parent_file), str(target_file), str(child) + os.sep}
 
     @classmethod
     def make_stash(
@@ -833,6 +827,14 @@ class TestStashedUninstallPathSet:
             pathset.stash(str(previous))
         error = BlockedImportError("cold import")
         original_copy = shutil.copy2
+        original_rmdir = os.rmdir
+
+        def interrupt_parent_cleanup(path: str) -> None:
+            # Allow removal of the empty stash placeholder before the move.
+            if path == str(source.parent):
+                raise error
+
+            original_rmdir(path)
 
         def incomplete_copy(src: str, dst: str) -> None:
             original_copy(src, dst)
@@ -846,7 +848,7 @@ class TestStashedUninstallPathSet:
             if stage == "rename":
                 patch.setattr(os, "rename", Mock(side_effect=error))
             elif stage == "parent_cleanup":
-                patch.setattr(os, "removedirs", Mock(side_effect=error))
+                patch.setattr(os, "rmdir", interrupt_parent_cleanup)
             else:
                 patch.setattr(os, "rename", Mock(side_effect=OSError("cross-device")))
                 if stage == "copy":

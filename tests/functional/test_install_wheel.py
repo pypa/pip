@@ -911,6 +911,41 @@ def test_wheel_upgrade_and_uninstall_through_directory_symlink(
 
 
 @pytest.mark.skipif("sys.platform == 'win32'")
+def test_uninstall_preserves_nested_directory_link_and_target(
+    script: PipTestEnvironment,
+) -> None:
+    site = script.site_packages_path
+    alias = site / "alias"
+    link = site / "pkg" / "link"
+    target = site / "other" / "managed"
+    link.parent.mkdir()
+    target.mkdir(parents=True)
+    link.symlink_to(target, target_is_directory=True)
+    alias.symlink_to(link.relative_to(site), target_is_directory=True)
+
+    # Both parents would otherwise be removed with their installed files.
+    wheel = make_wheel(
+        "example",
+        "1.0",
+        extra_files={
+            "pkg/__init__.py": "",
+            "other/__init__.py": "",
+            "alias/module.py": "",
+        },
+    ).save_to_dir(script.scratch_path)
+    script.pip("install", "--no-index", "--no-compile", wheel)
+    assert (target / "module.py").is_file()
+
+    script.pip("uninstall", "--yes", "example")
+
+    assert link.is_symlink()
+    assert alias.samefile(target)
+    assert not list(target.iterdir())
+    assert not (link.parent / "__init__.py").exists()
+    assert not (target.parent / "__init__.py").exists()
+
+
+@pytest.mark.skipif("sys.platform == 'win32'")
 def test_uninstall_package_does_not_follow_child_directory_symlink(
     script: PipTestEnvironment, tmp_path: Path
 ) -> None:
