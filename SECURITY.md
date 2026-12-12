@@ -2,6 +2,11 @@
 
 ## Reporting a Vulnerability
 
+Before submitting a security report, search pip's
+[issues](https://github.com/pypa/pip/issues?q=is%3Aissue) and
+[pull requests](https://github.com/pypa/pip/pulls?q=is%3Apr).
+If the problem is already public, do not report it again.
+
 Please read the guidelines on reporting security issues [on the
 official website](https://www.python.org/dev/security/) for
 instructions on how to report a security-related problem to
