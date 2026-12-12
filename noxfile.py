@@ -5,6 +5,7 @@ import glob
 import os
 import shutil
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,10 +21,8 @@ nox.options.reuse_existing_virtualenvs = True
 nox.options.sessions = ["lint"]
 nox.needs_version = ">=2024.04.15"  # for nox.project.load_toml()
 
-LOCATIONS = {
-    "common-wheels": "tests/data/common_wheels",
-    "protected-pip": "tools/protected_pip.py",
-}
+COMMON_WHEELS = Path("tests/data/common_wheels")
+PROTECTED_PIP = "tools/protected_pip.py"
 
 AUTHORS_FILE = "AUTHORS.txt"
 VERSION_FILE = "src/pip/__init__.py"
@@ -33,19 +32,11 @@ DEPENDENCY_FILE = (
 )
 
 
-def run_with_protected_pip(session: nox.Session, *arguments: str) -> None:
-    """Do a session.run("pip", *arguments), using a "protected" pip.
-
-    This invokes a wrapper script, that forwards calls to original virtualenv
-    (stable) version, and not the code being tested. This ensures pip being
-    used is not the code being tested.
-    """
+def run_with_protected_pip(session: nox.Session, *arguments: str) -> bool:
+    """Run a stable pip and return whether nox ran the install step."""
     env = {"VIRTUAL_ENV": session.virtualenv.location}
-
-    command = ("python", LOCATIONS["protected-pip"]) + arguments
-    # By using run_install(), these installation steps can be skipped when -R
-    # or --no-install is passed.
-    session.run_install(*command, env=env, silent=True)
+    command = ("python", PROTECTED_PIP) + arguments
+    return session.run_install(*command, env=env, silent=True) is not None
 
 
 def dependency_group_arguments(*groups: str) -> list[str]:
@@ -61,85 +52,72 @@ def dependency_group_arguments(*groups: str) -> list[str]:
     return arguments
 
 
-def install_groups(session: nox.Session, *groups: str) -> None:
-    """Install the session's dependency groups with the protected installer."""
-    run_with_protected_pip(session, "install", *dependency_group_arguments(*groups))
+def install_groups(session: nox.Session, *groups: str) -> bool:
+    """Install the requested groups and return False if nox skipped installation."""
+    return run_with_protected_pip(
+        session, "install", *dependency_group_arguments(*groups)
+    )
 
 
 def should_update_common_wheels(session: nox.Session) -> bool:
-    """Determine if the common wheels cache needs to be updated.
-
-    The cache is invalidated if:
-    1. It doesn't exist yet
-    2. The dependency source changed, or its inputs were modified
-    3. The cached wheels cannot satisfy the current Python version's requirements
-    """
-    # If the cache hasn't been created, create it.
-    if not os.path.exists(LOCATIONS["common-wheels"]):
+    """Check the dependency source, input timestamps and available wheels."""
+    source_file = COMMON_WHEELS / ".dependency-source"
+    if not source_file.exists() or source_file.read_text() != DEPENDENCY_FILE:
         return True
 
-    cache_last_populated_at = os.path.getmtime(LOCATIONS["common-wheels"])
     inputs_updated_at = max(
         os.path.getmtime("pyproject.toml"), os.path.getmtime(DEPENDENCY_FILE)
     )
-    source_file = Path(LOCATIONS["common-wheels"], ".dependency-source")
-    need_to_repopulate = (
-        not source_file.exists()
-        or source_file.read_text() != DEPENDENCY_FILE
-        or inputs_updated_at > cache_last_populated_at
+    if inputs_updated_at > COMMON_WHEELS.stat().st_mtime:
+        return True
+
+    # Check the project group against local wheels. Pylock artifact URLs
+    # would fetch distributions instead of testing this directory.
+    result = session.run_install(
+        "python",
+        PROTECTED_PIP,
+        "install",
+        "--dry-run",
+        "--ignore-installed",
+        "--no-index",
+        "--find-links",
+        str(COMMON_WHEELS),
+        "--group",
+        "test-common-wheels",
+        env={"VIRTUAL_ENV": session.virtualenv.location},
+        silent=True,
+        success_codes=[0, 1],
     )
+    if result is None or (isinstance(result, str) and "Would install" in result):
+        return False
 
-    if not need_to_repopulate:
-        # Check the project group against local wheels. Pylock artifact URLs
-        # would fetch distributions instead of testing this directory.
-        result = session.run(
-            "python",
-            LOCATIONS["protected-pip"],
-            "install",
-            "--dry-run",
-            "--ignore-installed",
-            "--no-index",
-            "--find-links",
-            LOCATIONS["common-wheels"],
-            "--group",
-            "test-common-wheels",
-            env={"VIRTUAL_ENV": session.virtualenv.location},
-            silent=True,
-            success_codes=[0, 1],  # Accept both success and failure and check result
-        )
-
-        # Result is the stdout of the pip install command.
-        if result is None or "Would install" not in result:
-            session.log(
-                "Regenerating common wheels as cached wheels "
-                "cannot satisfy test-common-wheels"
-            )
-            need_to_repopulate = True
-
-    # Clear the stale cache.
-    if need_to_repopulate:
-        shutil.rmtree(LOCATIONS["common-wheels"], ignore_errors=True)
-
-    return need_to_repopulate
+    session.log("Cached wheels cannot satisfy test-common-wheels.")
+    return True
 
 
 def get_common_wheels(session: nox.Session) -> None:
     """Build the common wheels needed by tests."""
-    if should_update_common_wheels(session):
-        # fmt: off
-        run_with_protected_pip(
+    if not should_update_common_wheels(session):
+        session.log(f"Reusing common wheels at {COMMON_WHEELS}.")
+        return
+
+    # Keep the old wheels if nox skips installation or the build fails.
+    with tempfile.TemporaryDirectory(dir=COMMON_WHEELS.parent) as tmp:
+        wheels = Path(tmp) / "wheels"
+        built = run_with_protected_pip(
             session,
             "wheel",
-            "-w", LOCATIONS["common-wheels"],
+            "-w",
+            str(wheels),
             *dependency_group_arguments("test-common-wheels"),
         )
-        # fmt: on
-        Path(LOCATIONS["common-wheels"], ".dependency-source").write_text(
-            DEPENDENCY_FILE
-        )
-    else:
-        msg = f"Reusing existing common-wheels at {LOCATIONS['common-wheels']}."
-        session.log(msg)
+        if not built:
+            return
+
+        (wheels / ".dependency-source").write_text(DEPENDENCY_FILE)
+        if COMMON_WHEELS.exists():
+            shutil.rmtree(COMMON_WHEELS)
+        wheels.rename(COMMON_WHEELS)
 
 
 # -----------------------------------------------------------------------------
@@ -170,36 +148,25 @@ def test(session: nox.Session) -> None:
     if isinstance(session.python, str) and session.python.endswith("t"):
         session.env["PYTHON_GIL"] = "0"
 
-    # Get the common wheels.
     get_common_wheels(session)
 
-    # Build source distribution
-    # HACK: we want to skip building and installing pip when nox's --no-install
-    # flag is given (to save time when running tests back to back with different
-    # arguments), but unfortunately nox does not expose this configuration state
-    # yet. https://github.com/wntrblm/nox/issues/710
-    no_install = "-R" in sys.argv or "--no-install" in sys.argv
-    sdist_dir = os.path.join(session.virtualenv.location, "sdist")
-    if not no_install and os.path.exists(sdist_dir):
-        shutil.rmtree(sdist_dir, ignore_errors=True)
+    if install_groups(session, "test", "build"):
+        # Remove pip left by a previous run so the new sdist is always installed.
+        run_with_protected_pip(session, "uninstall", "pip", "-y")
 
-    install_groups(session, "test", "build")
-    # Remove pip left by a previous run so the new sdist is always installed.
-    run_with_protected_pip(session, "uninstall", "pip", "-y")
-    # fmt: off
-    session.run_install(
-        "python", "-I", "-m", "build", "--no-isolation", "--sdist",
-        "--outdir", sdist_dir,
-        silent=True,
-    )
-    # fmt: on
+        with tempfile.TemporaryDirectory() as sdist_dir:
+            # fmt: off
+            session.run_install(
+                "python", "-I", "-m", "build", "--no-isolation", "--sdist",
+                "--outdir", sdist_dir,
+                silent=True,
+            )
+            # fmt: on
 
-    generated_files = os.listdir(sdist_dir)
-    assert len(generated_files) == 1
-    generated_sdist = os.path.join(sdist_dir, generated_files[0])
-
-    # Install source distribution
-    run_with_protected_pip(session, "install", "--no-build-isolation", generated_sdist)
+            (sdist,) = Path(sdist_dir).iterdir()
+            run_with_protected_pip(
+                session, "install", "--no-build-isolation", str(sdist)
+            )
 
     # Parallelize tests as much as possible, by default.
     arguments = session.posargs or ["-n", "auto"]
