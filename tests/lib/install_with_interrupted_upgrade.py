@@ -1,5 +1,6 @@
 """Interrupt an uninstall, wheel write or target relocation."""
 
+import os
 import sys
 from typing import Any
 
@@ -19,9 +20,12 @@ def interrupt_write(event: str, args: tuple[Any, ...]) -> None:
         suffixes = ("recoveryprobe-2.0.dist-info/INSTALLER",)
         if sys.argv[2] == "rollback":
             suffixes += ("recoveryprobe-1.0.dist-info/",)
-    elif sys.argv[2] == "target" and event == "shutil.move":
-        path = args[0]
-        suffixes = ("/recoveryprobe-2.0.dist-info",)
+    elif sys.argv[2] == "target" and event in ("shutil.move", "os.rename"):
+        # Windows renames a temporary copy. Match the final destination
+        # so staging the wheel cannot trigger the interruption early.
+        if args[1] == os.path.join(sys.argv[3], "recoveryprobe-2.0.dist-info"):
+            __import__("wave")
+        return
     else:
         return
 
