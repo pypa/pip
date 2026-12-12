@@ -1,0 +1,1 @@
+Mask credentials in HTTP(S) and FTP(S) URLs written to the pip log file.
