@@ -177,6 +177,7 @@ class InprocessBuildEnvironmentInstaller:
         build_tracker: BuildTracker,
         wheel_cache: WheelCache,
         build_constraints: Sequence[InstallRequirement] = (),
+        require_hashes: bool = False,
         verbosity: int = 0,
     ) -> None:
         from pip._internal.operations.prepare import RequirementPreparer
@@ -195,6 +196,7 @@ class InprocessBuildEnvironmentInstaller:
             build_dir=build_dir.path,
             build_tracker=build_tracker,
             verbosity=verbosity,
+            require_hashes=require_hashes,
             # This is irrelevant as it only applies to editable requirements.
             src_dir="",
             # Hard-coded options (that should NOT be inherited).
@@ -202,9 +204,6 @@ class InprocessBuildEnvironmentInstaller:
             build_isolation="virtual",
             check_build_deps=False,
             progress_bar="off",
-            # TODO: hash-checking should be extended to build deps, but that is
-            # deferred for later as it'd be a breaking change.
-            require_hashes=False,
             use_user_site=False,
             lazy_wheel=False,
             legacy_resolver=False,

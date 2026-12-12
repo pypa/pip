@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
+from copy import copy
 from dataclasses import dataclass, field
 from functools import partial
 from itertools import chain
@@ -170,6 +171,22 @@ def with_cleanup(
     return wrapper
 
 
+def _require_hashes(options: Values, requirements: list[InstallRequirement]) -> bool:
+    if options.require_hashes and options.no_require_hashes:
+        raise CommandError(
+            "--require-hashes and --no-require-hashes are mutually exclusive"
+        )
+
+    # If any requirement has hash options, enable hash checking for all
+    # requirements, unless this mechanism has been explicitly disabled
+    # with --no-require-hashes.
+    if not options.no_require_hashes and any(
+        req.has_hash_options for req in requirements
+    ):
+        return True
+    return bool(options.require_hashes)
+
+
 def parse_constraint_files(
     constraint_files: list[str],
     finder: PackageFinder,
@@ -269,13 +286,18 @@ class RequirementCommand(IndexGroupCommand):
 
         env_installer: BuildEnvironmentInstaller
         if "inprocess-build-deps" in options.features_enabled:
+            # As in a build subprocess, hash options in build constraints
+            # apply only to build dependencies, independently of the outer install.
+            build_options = copy(options)
+            build_options.require_hashes = build_options.no_require_hashes = False
             build_constraint_reqs = parse_constraint_files(
-                build_constraints, finder, options, session
+                build_constraints, finder, build_options, session
             )
             env_installer = InprocessBuildEnvironmentInstaller(
                 finder=finder,
                 build_tracker=build_tracker,
                 build_constraints=build_constraint_reqs,
+                require_hashes=_require_hashes(build_options, build_constraint_reqs),
                 verbosity=verbosity,
                 wheel_cache=WheelCache(options.cache_dir),
             )
@@ -505,18 +527,7 @@ class RequirementCommand(IndexGroupCommand):
                 )
                 requirements.append(req_to_add)
 
-        if options.require_hashes and options.no_require_hashes:
-            raise CommandError(
-                "--require-hashes and --no-require-hashes are mutually exclusive"
-            )
-
-        # If any requirement has hash options, enable hash checking for all
-        # requirements, unless this mechanism has been explicitly disabled
-        # with --no-require-hashes.
-        if not options.no_require_hashes and any(
-            req.has_hash_options for req in requirements
-        ):
-            options.require_hashes = True
+        options.require_hashes = _require_hashes(options, requirements)
 
         if not (
             args

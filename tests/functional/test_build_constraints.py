@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -259,3 +260,39 @@ def test_build_constraint_is_enforced(
         expect_error=True,
     )
     assert "setuptools==2000" in result.stderr
+
+
+@pytest.mark.parametrize("installer_args", INSTALLER_ARGS)
+@pytest.mark.parametrize("mode", ["complete", "missing", "explicit"])
+def test_build_constraint_hashes(
+    script: PipTestEnvironment, data: TestData, installer_args: list[str], mode: str
+) -> None:
+    """Hash checking in build constraints applies only to build dependencies."""
+    project = _create_simple_test_package(script, "test_build_hashes")
+    wheel = next(data.common_wheels.glob("setuptools-*.whl"))
+    version = wheel.name.split("-")[1]
+    pin = f"setuptools=={version}"
+    (project / "pyproject.toml").write_text(
+        f'[build-system]\nrequires = ["{pin}"]\n'
+        'build-backend = "setuptools.build_meta"\n'
+    )
+    if mode == "complete":
+        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        content = f"{pin} --hash=sha256:{digest}\n"
+    elif mode == "missing":
+        content = f"unused==1 --hash=sha256:{'0' * 64}\n{pin}\n"
+    else:
+        content = f"--require-hashes\n{pin}\n"
+
+    constraints = _create_constraints_file(script, "build.txt", content)
+    result = _run_pip_install_with_build_constraints(
+        script,
+        data,
+        project,
+        constraints,
+        installer_args,
+        expect_error=mode != "complete",
+    )
+    if mode != "complete":
+        assert "Hashes are required" in result.stderr
+        assert pin in result.stderr
