@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from tests.lib import (
@@ -149,6 +150,30 @@ def test_direct_source_format_control(
 
     assert "Successfully installed simple-1.0" in result.stdout
     assert "Building wheel for simple" not in result.stdout
+
+
+def test_unnamed_sdist_format_exception(
+    script: PipTestEnvironment, data: TestData
+) -> None:
+    source = data.packages / "simple-1.0.tar.gz"
+    args = (
+        "install",
+        "--dry-run",
+        "--no-build-isolation",
+        "--no-index",
+        "--only-binary=:all:",
+    )
+
+    result = script.pip(*args, "--no-binary=simple", source.as_uri())
+
+    assert "Would install simple-1.0" in result.stdout
+
+    # An allowed filename cannot override the project's actual name.
+    renamed = script.scratch_path / "other-1.0.tar.gz"
+    shutil.copyfile(source, renamed)
+    result = script.pip(*args, "--no-binary=other", renamed, expect_error=True)
+
+    assert "No sources permitted for simple" in result.stderr
 
 
 def test_format_rejection_allows_parent_backtracking(

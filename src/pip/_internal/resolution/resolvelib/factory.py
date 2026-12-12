@@ -15,7 +15,12 @@ from typing import (
 
 from pip._vendor.packaging.requirements import InvalidRequirement
 from pip._vendor.packaging.specifiers import SpecifierSet
-from pip._vendor.packaging.utils import NormalizedName, canonicalize_name
+from pip._vendor.packaging.utils import (
+    InvalidSdistFilename,
+    NormalizedName,
+    canonicalize_name,
+    parse_sdist_filename,
+)
 from pip._vendor.packaging.version import InvalidVersion, Version
 from pip._vendor.resolvelib import ResolutionImpossible
 from pip._vendor.rich.markup import escape
@@ -146,12 +151,30 @@ class Factory:
         name: NormalizedName | None,
     ) -> str | None:
         """Return why an artifact conflicts with format control."""
-        formats = self._finder.format_control.get_allowed_formats(name or "")
-        if link.is_wheel and "binary" not in formats:
+        control = self._finder.format_control
+        formats = control.get_allowed_formats(name or "")
+        required_format = "binary" if link.is_wheel else "source"
+        if required_format in formats:
+            return None
+
+        if link.is_wheel:
             return f"No binaries permitted for {name or link.filename}"
-        if not link.is_wheel and "source" not in formats:
-            return f"No sources permitted for {name or link.filename}"
-        return None
+
+        # For a bare sdist, the filename can identify an exception to
+        # --only-binary=:all:. Check the metadata name again after preparation.
+        if (
+            name is None
+            and control.no_binary
+            and not link.is_vcs
+            and not link.is_existing_dir()
+        ):
+            with contextlib.suppress(InvalidSdistFilename):
+                name, _ = parse_sdist_filename(link.filename)
+
+            if name is not None and "source" in control.get_allowed_formats(name):
+                return None
+
+        return f"No sources permitted for {name or link.filename}"
 
     def _get_candidate_policy_failure(
         self,
@@ -171,6 +194,7 @@ class Factory:
             and candidate.version.is_prerelease
         ):
             return f"Only final releases are permitted for {name}"
+
         return None
 
     def _reject_candidate(self, candidate: BaseCandidate, source_link: Link) -> bool:
@@ -178,6 +202,7 @@ class Factory:
         failure = self._get_candidate_policy_failure(candidate, source_link)
         if failure is None:
             return False
+
         self._candidate_failures[source_link] = InstallationError(failure)
         return True
 
@@ -238,10 +263,7 @@ class Factory:
 
         self._fail_if_link_is_unsupported_wheel(link)
 
-        policy_name = name
-        if policy_name is None and template.name is not None:
-            policy_name = canonicalize_name(template.name)
-        if failure := self._get_format_policy_failure(link, policy_name):
+        if failure := self._get_format_policy_failure(link, name):
             self._candidate_failures[link] = InstallationError(failure)
             return None
 
@@ -270,6 +292,7 @@ class Factory:
 
                 if self._reject_candidate(editable_candidate, link):
                     return None
+
                 self._editable_candidate_cache[link] = editable_candidate
 
             return self._editable_candidate_cache[link]
@@ -295,7 +318,9 @@ class Factory:
 
                 if self._reject_candidate(link_candidate, link):
                     return None
+
                 self._link_candidate_cache[link] = link_candidate
+
             return self._link_candidate_cache[link]
 
     def _iter_found_candidates(
@@ -529,6 +554,7 @@ class Factory:
             # A direct constraint cannot fall back to a different artifact.
             if constraint.links:
                 return ()
+
             return self._iter_found_candidates(
                 ireqs,
                 constraint.specifier,
@@ -585,6 +611,7 @@ class Factory:
                 failure = self._candidate_failures[ireq.link]
                 if not ireq.name:
                     raise failure
+
                 yield UnsatisfiableRequirement(
                     canonicalize_name(ireq.name),
                     str(failure),
