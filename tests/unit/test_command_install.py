@@ -27,6 +27,53 @@ from pip._internal.locations import get_scheme
 from pip._internal.utils.temp_dir import TempDirectory
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ACL inheritance")
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_target_creates_new_items_on_windows(tmp_path: Path, upgrade: bool) -> None:
+    staged = TempDirectory(path=str(tmp_path / "staged"))
+    source = Path(get_scheme("", home=staged.path).purelib)
+    (source / "pkg").mkdir(parents=True)
+    target = tmp_path / "target"
+    target.mkdir()
+    files = [Path("module.py"), Path("pkg/__init__.py")]
+    for path in files:
+        (source / path).write_text("new")
+        if upgrade:
+            (target / path).parent.mkdir(exist_ok=True)
+            (target / path).write_text("old")
+
+    # A same-volume rename would preserve the original file IDs and ACLs.
+    items = [Path("pkg"), *files]
+    staged_ids = {path: (source / path).stat().st_ino for path in items}
+    install.InstallCommand("install", "")._handle_target_dir(
+        str(target), staged, upgrade=upgrade
+    )
+
+    for path in files:
+        assert (target / path).read_text() == "new"
+    for path in items:
+        assert (target / path).stat().st_ino != staged_ids[path]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows target copy")
+def test_target_copy_failure_preserves_existing_package(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "module.py").write_text("new")
+    target = tmp_path / "target"
+    target.mkdir()
+    package = target / "pkg"
+    package.mkdir()
+    (package / "module.py").write_text("old")
+
+    with mock.patch.object(install.shutil, "copystat", side_effect=OSError("failed")):
+        with pytest.raises(OSError, match="failed"):
+            install._copy_target_item(str(source), str(package), replace=True)
+
+    assert list(target.iterdir()) == [package]
+    assert (package / "module.py").read_text() == "old"
+
+
 def test_target_upgrade_preserves_parent(tmp_path: Path) -> None:
     staged = TempDirectory(path=str(tmp_path / "staged"))
     source = Path(get_scheme("", home=staged.path).purelib) / "probe.py"
