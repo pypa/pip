@@ -1,0 +1,2 @@
+On Windows, let packages installed with ``--target`` inherit permissions from
+the destination directory instead of retaining temporary directory permissions.

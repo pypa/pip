@@ -12,6 +12,7 @@ import site
 import sys
 import traceback
 import types
+import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from optparse import SUPPRESS_HELP, Values
 from pathlib import Path
@@ -310,6 +311,31 @@ def _arg_refers_to_pip(arg: str) -> bool:
     except InvalidRequirement:
         return False
     return canonicalize_name(req.name) == "pip"
+
+
+def _copy_target_item(source: str, destination: str, *, replace: bool) -> None:
+    # On Windows a same-volume move retains the staging directory's ACLs.
+    # Create the copy under the target so it inherits the target's permissions.
+    # Finish copying before removing an existing installation on upgrade.
+    pending = os.path.join(os.path.dirname(destination), f".pip-{uuid.uuid4().hex}")
+    try:
+        if os.path.islink(source):
+            shutil.copy2(source, pending, follow_symlinks=False)
+        elif os.path.isdir(source):
+            shutil.copytree(source, pending, symlinks=True)
+        else:
+            shutil.copy2(source, pending)
+        if replace:
+            if os.path.isdir(destination):
+                shutil.rmtree(destination)
+            else:
+                os.remove(destination)
+        os.rename(pending, destination)
+    finally:
+        if os.path.islink(pending) or os.path.isfile(pending):
+            os.remove(pending)
+        elif os.path.isdir(pending):
+            shutil.rmtree(pending)
 
 
 class InstallCommand(RequirementCommand):
@@ -814,7 +840,8 @@ class InstallCommand(RequirementCommand):
                 target_item_dir = os.path.join(target_dir, item)
 
                 # Keep dangling links subject to the same replacement policy.
-                if os.path.lexists(target_item_dir):
+                exists = os.path.lexists(target_item_dir)
+                if exists:
                     if not upgrade:
                         logger.warning(
                             "Target directory %s already exists. Specify "
@@ -833,12 +860,18 @@ class InstallCommand(RequirementCommand):
                         )
                         continue
 
+                source = os.path.join(lib_dir, item)
+                if WINDOWS:
+                    _copy_target_item(source, target_item_dir, replace=exists)
+                    continue
+
+                if exists:
                     if os.path.isdir(target_item_dir):
                         shutil.rmtree(target_item_dir)
                     else:
                         os.remove(target_item_dir)
 
-                shutil.move(os.path.join(lib_dir, item), target_item_dir)
+                shutil.move(source, target_item_dir)
 
     def _determine_conflicts(
         self, to_install: list[InstallRequirement]
