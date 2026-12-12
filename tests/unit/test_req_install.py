@@ -16,8 +16,13 @@ from pip._internal.req.constructors import (
 from pip._internal.req.req_install import InstallRequirement
 
 
-def test_from_path_handles_a_deep_dependency_chain() -> None:
+def test_from_path_handles_a_deep_dependency_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Keep the whole chain visible even if Python's recursion limit was raised.
     names = [f"package-{index}" for index in range(sys.getrecursionlimit() + 1)]
+    monkeypatch.setattr(req_install, "_MAX_PROVENANCE_REQUIREMENTS", len(names))
+
     requirement = install_req_from_line(names[0], comes_from="requirements.txt")
     for name in names[1:]:
         requirement = install_req_from_line(name, comes_from=requirement)
