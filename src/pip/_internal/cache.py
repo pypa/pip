@@ -16,6 +16,8 @@ from pip._internal.exceptions import InvalidWheelFilename
 from pip._internal.models.direct_url import DirectUrl
 from pip._internal.models.link import Link
 from pip._internal.models.wheel import Wheel
+from pip._internal.utils.filetypes import WHEEL_EXTENSION
+from pip._internal.utils.hashes import STRONG_HASHES
 from pip._internal.utils.temp_dir import TempDirectory, TempDirectoryKind
 from pip._internal.utils.urls import path_to_url
 
@@ -28,6 +30,16 @@ def _hash_dict(d: dict[str, str]) -> str:
     """Return a stable sha224 of a dictionary."""
     s = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha224(s.encode("ascii")).hexdigest()
+
+
+def _list_cache_dir(path: str) -> list[str] | None:
+    """Return no entries for a missing directory, or None if it cannot be read."""
+    try:
+        return os.listdir(path)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
 
 
 class Cache:
@@ -80,9 +92,7 @@ class Cache:
             return []
 
         path = self.get_path_for_link(link)
-        if os.path.isdir(path):
-            return [(candidate, path) for candidate in os.listdir(path)]
-        return []
+        return [(candidate, path) for candidate in _list_cache_dir(path) or ()]
 
     def get_path_for_link(self, link: Link) -> str:
         """Return a directory to store cached items in for link."""
@@ -265,6 +275,30 @@ class WheelCache(Cache):
             return CacheEntry(retval, persistent=False)
 
         return None
+
+    @staticmethod
+    def can_store_archive(cache_dir: str, origin: DirectUrl | None) -> bool:
+        """Check whether storing a build would change a sibling wheel's origin."""
+        names = _list_cache_dir(cache_dir)
+        if names is None:
+            return False
+        if not any(name.lower().endswith(WHEEL_EXTENSION) for name in names):
+            return True
+
+        if origin is None or origin.archive_info is None:
+            return False
+        hashes = origin.archive_info.hashes
+        if hashes is None or hashes.keys() != set(STRONG_HASHES):
+            return False
+        try:
+            stored = DirectUrl.from_json(
+                (Path(cache_dir) / ORIGIN_JSON_NAME).read_text(encoding="utf-8")
+            )
+            # Compare the same credential-stripped representation used on disk.
+            return stored.to_dict() == origin.to_dict()
+        except Exception:
+            # A missing or unreadable origin cannot vouch for the existing wheels.
+            return False
 
     @staticmethod
     def record_download_origin(cache_dir: str, download_info: DirectUrl) -> None:

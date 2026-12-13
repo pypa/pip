@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -31,6 +32,7 @@ from tests.lib import (
     TestData,
     TestPipResult,
     _create_svn_repo,
+    create_basic_sdist_for_package,
     create_basic_wheel_for_package,
     create_test_package,
     create_test_package_with_setup,
@@ -1094,13 +1096,26 @@ def test_bad_link_hash_good_user_hash_install_success(
 
     This behaviour may be accidental?
     """
-    url = path_to_url(str(shared_data.packages.joinpath("simple-1.0.tar.gz")))
-    url = f"{url}#sha256=invalidhash"
+    sdist = shared_data.packages / "simple-1.0.tar.gz"
+    url = f"{sdist.as_uri()}#sha256=invalidhash"
     digest = "393043e672415891885c9a2a0929b1af95fb866d6ca016b42d2e6ce53619b653"
+    cache_dir = tmp_path / "cache"
     with requirements_file(
         f"simple @ {url} --hash sha256:{digest}", tmp_path
     ) as reqs_file:
-        script.pip_install_local("--no-deps", "--require-hashes", "-r", reqs_file)
+        script.pip_install_local(
+            "--no-deps", "--cache-dir", cache_dir, "--require-hashes", "-r", reqs_file
+        )
+
+    (origin_path,) = cache_dir.rglob("origin.json")
+    archive_info = json.loads(origin_path.read_bytes())["archive_info"]
+    data = sdist.read_bytes()
+    expected = {
+        name: hashlib.new(name, data).hexdigest()
+        for name in ("sha256", "sha384", "sha512")
+    }
+    assert archive_info["hashes"] == expected
+    assert archive_info["hash"] == f"sha256={expected['sha256']}"
 
 
 def test_link_hash_in_dep_fails_require_hashes(
@@ -1167,6 +1182,240 @@ def test_bad_link_hash_in_dep_install_failure(
         "--no-build-isolation", project_path, expect_error=True
     )
     assert "THESE PACKAGES DO NOT MATCH THE HASHES" in result.stderr, result.stderr
+
+
+def test_wheel_cache_records_source_archive_hashes(
+    script: PipTestEnvironment, tmp_path: Path
+) -> None:
+    sdist = create_basic_sdist_for_package(script, "demo", "1.0")
+    archive_bytes = sdist.read_bytes()
+    expected_hashes = {
+        name: hashlib.new(name, archive_bytes).hexdigest()
+        for name in ("sha256", "sha384", "sha512")
+    }
+    cache_dir = tmp_path / "cache"
+    script.pip_install_local(
+        "--cache-dir",
+        cache_dir,
+        "--require-hashes",
+        f"demo @ {sdist.as_uri()}#sha256={expected_hashes['sha256']}",
+    )
+
+    (origin_path,) = cache_dir.rglob("origin.json")
+    archive_info = json.loads(origin_path.read_text(encoding="utf-8"))["archive_info"]
+    assert archive_info["hash"] == f"sha256={expected_hashes['sha256']}"
+    assert archive_info["hashes"] == expected_hashes
+
+
+@pytest.mark.parametrize(
+    "link_hash, public_hash",
+    [
+        (None, "sha256"),
+        ("sha384", "sha384"),
+        ("sha512", "sha512"),
+        ("sha224", "sha256"),
+    ],
+)
+def test_source_archive_report_with_wheel_cache(
+    script: PipTestEnvironment,
+    shared_data: TestData,
+    tmp_path: Path,
+    link_hash: str | None,
+    public_hash: str,
+    resolver_variant: ResolverVariant,
+) -> None:
+    sdist = shared_data.packages / "simple-2.0.tar.gz"
+    data = sdist.read_bytes()
+    url = sdist.as_uri()
+    if link_hash:
+        # The public digest comes from the archive, even for an uppercase link hash.
+        link_digest = hashlib.new(link_hash, data).hexdigest().upper()
+        url += f"#{link_hash}={link_digest}"
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text(
+        f"simple @ {url} --hash=sha384:{hashlib.sha384(data).hexdigest()}\n"
+    )
+    expected = {public_hash: hashlib.new(public_hash, data).hexdigest()}
+
+    for warm in (False, True):
+        report_path = tmp_path / ("warm.json" if warm else "cold.json")
+        result = script.pip_install_local(
+            "--cache-dir",
+            tmp_path / "cache",
+            "--ignore-installed",
+            "--require-hashes",
+            "-vv",
+            "--report",
+            report_path,
+            "-r",
+            requirements,
+        )
+        # The legacy resolver bypasses the wheel cache in hash-checking mode.
+        cached = warm and resolver_variant == "resolvelib"
+        assert ("Using cached wheel link:" in result.stdout) == cached
+        assert ("Created wheel for simple" in result.stdout) == (not cached)
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        archive_info = report["install"][0]["download_info"]["archive_info"]
+        assert archive_info["hashes"] == expected
+
+
+def test_rebuild_uses_ephemeral_wheel_cache(
+    script: PipTestEnvironment,
+    shared_data: TestData,
+    tmp_path: Path,
+    resolver_variant: ResolverVariant,
+) -> None:
+    if resolver_variant == "legacy":
+        pytest.skip(
+            "The legacy resolver bypasses the wheel cache in hash-checking mode"
+        )
+
+    sdist = shared_data.packages / "simplewheel-2.0.tar.gz"
+    requirement = f"simplewheel @ {sdist.as_uri()}"
+    data = sdist.read_bytes()
+    expected = {
+        name: hashlib.new(name, data).hexdigest()
+        for name in ("sha256", "sha384", "sha512")
+    }
+    cache_dir = tmp_path / "cache"
+    script.pip(
+        "wheel",
+        "--no-index",
+        "--no-deps",
+        "--no-build-isolation",
+        "--cache-dir",
+        cache_dir,
+        "--wheel-dir",
+        tmp_path / "wheels",
+        requirement,
+    )
+    (origin_path,) = cache_dir.rglob("origin.json")
+    origin = json.loads(origin_path.read_bytes())
+    # Keep the built wheel and give it a valid origin in the old single-hash format.
+    origin["archive_info"] = {
+        "hash": f"sha256={expected['sha256']}",
+        "hashes": {"sha256": expected["sha256"]},
+    }
+    origin_path.write_text(json.dumps(origin), encoding="utf-8")
+    # Other wheel variants share the same origin.json.
+    sibling = shared_data.packages / "simplewheel-2.0-py3-fakeabi-fakeplat.whl"
+    shutil.copyfile(sibling, origin_path.parent / sibling.name)
+
+    def cache_file_hashes() -> dict[Path, str]:
+        return {
+            p.relative_to(cache_dir): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in (cache_dir / "wheels").rglob("*")
+            if p.is_file()
+        }
+
+    original_cache = cache_file_hashes()
+
+    pins = tmp_path / "requirements.txt"
+    options = (
+        "-vv",
+        "--no-deps",
+        "--ignore-installed",
+        "--cache-dir",
+        cache_dir,
+        "--require-hashes",
+        "-r",
+        pins,
+    )
+    pins.write_text(f"{requirement} --hash=sha256:{expected['sha256']}\n")
+    accepted_target = tmp_path / "accepted"
+    accepted = script.pip_install_local(*options, "--target", accepted_target)
+    assert (accepted_target / "simplewheel" / "__init__.py").is_file()
+    assert "Using cached wheel link:" in accepted.stdout
+    assert "ignoring cached built wheel" not in accepted.stderr
+    assert "Created wheel for simplewheel" not in accepted.stdout
+    assert cache_file_hashes() == original_cache
+
+    pins.write_text(f"{requirement} --hash=sha512:{expected['sha512']}\n")
+    for install in ("first", "second"):
+        target = tmp_path / install
+        temp_dir = tmp_path / f"tmp-{install}"
+        temp_dir.mkdir()
+        script.environ["TMPDIR"] = str(temp_dir)
+        # Keep this invocation's ephemeral cache so we can inspect its files.
+        result = script.pip_install_local(
+            *options, "--target", target, "--no-clean", allow_stderr_warning=True
+        )
+        assert (target / "simplewheel" / "__init__.py").is_file()
+        assert "ignoring cached built wheel" in result.stderr
+        assert "Created wheel for simplewheel" in result.stdout
+        assert cache_file_hashes() == original_cache
+
+        (new_origin,) = temp_dir.glob("pip-ephem-wheel-cache-*/**/origin.json")
+        (wheel,) = new_origin.parent.glob("*.whl")
+        assert wheel.is_file()
+        assert f"Stored in directory: {new_origin.parent.resolve()}" in result.stdout
+        assert json.loads(new_origin.read_bytes()) == {
+            "url": sdist.as_uri(),
+            "archive_info": {
+                "hash": f"sha256={expected['sha256']}",
+                "hashes": expected,
+            },
+        }
+
+
+@pytest.mark.parametrize("complete", [False, True], ids=["single-hash", "full-origin"])
+def test_wheel_cache_miss_preserves_sibling_origin(
+    script: PipTestEnvironment, shared_data: TestData, tmp_path: Path, complete: bool
+) -> None:
+    sdist = shared_data.packages / "simplewheel-2.0.tar.gz"
+    requirement = f"simplewheel @ {sdist.as_uri()}"
+    cache = tmp_path / "cache"
+    # Build an incompatible variant so the next install is a normal cache miss.
+    script.pip(
+        "wheel",
+        "--no-index",
+        "--no-deps",
+        "--no-build-isolation",
+        "--config-settings=--build-option=--python-tag=py2",
+        "--cache-dir",
+        cache,
+        "--wheel-dir",
+        tmp_path / "wheels",
+        requirement,
+    )
+    (sibling,) = cache.rglob("*.whl")
+    assert sibling.name.endswith("-py2-none-any.whl")
+    sibling_bytes = sibling.read_bytes()
+    origin = sibling.parent / "origin.json"
+    full_origin = json.loads(origin.read_bytes())
+    stored = full_origin.copy()
+    if not complete:
+        stored["archive_info"] = {"hash": full_origin["archive_info"]["hash"]}
+    original_bytes = json.dumps(stored, indent=2).encode()
+    origin.write_bytes(original_bytes)
+
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    script.environ["TMPDIR"] = str(temp)
+    options = ("-vv", "--cache-dir", cache, "--no-deps", "--ignore-installed")
+    target = tmp_path / "target"
+    result = script.pip_install_local(
+        *options, "--no-clean", "--target", target, requirement
+    )
+    assert (target / "simplewheel" / "__init__.py").is_file()
+    assert "Using cached wheel link:" not in result.stdout
+    assert sibling.read_bytes() == sibling_bytes
+    if complete:
+        directory = sibling.parent
+    else:
+        assert origin.read_bytes() == original_bytes
+        assert set(sibling.parent.iterdir()) == {sibling, origin}
+        (temporary_origin,) = temp.glob("pip-ephem-wheel-cache-*/**/origin.json")
+        directory = temporary_origin.parent
+    assert f"Stored in directory: {directory.resolve()}" in result.stdout
+    assert (directory / "simplewheel-2.0-py3-none-any.whl").is_file()
+    assert json.loads((directory / "origin.json").read_bytes()) == full_origin
+    if complete:
+        reused = script.pip_install_local(
+            *options, "--target", tmp_path / "reused", requirement
+        )
+        assert "Using cached wheel link:" in reused.stdout
+        assert "Created wheel for simplewheel:" not in reused.stdout
 
 
 def test_hashed_install_from_cache(
