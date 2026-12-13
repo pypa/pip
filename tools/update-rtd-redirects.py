@@ -11,12 +11,10 @@ Relevant API reference: https://docs.readthedocs.io/en/stable/api/v3.html#redire
 # mode = "specific"
 # uploaded-prior-to = "P7D"
 # dist-policy = "sdist-if-needed"
-# build-policy = "never"
 #
 # [tool.nab.environment]
 # python = "3.11"
 # platform = "linux_x86_64"
-# implementation = "cpython"
 # ///
 
 import operator

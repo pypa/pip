@@ -132,7 +132,8 @@ base-group = "base"
 build-group = "build"
 uploaded-prior-to = "P7D"
 dist-policy = "sdist-if-needed"
-build-policy = "never"
+# Soup Sieve 3.0.2 and later require Python 3.11.5 or newer.
+constraints = ["soupsieve<3.0.2; python_version == '3.11'"]
 
 [tool.nab.matrix]
 python = ">=3.10,<3.16"
