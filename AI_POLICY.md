@@ -66,6 +66,11 @@ In practice, this means:
   "An LLM wrote it" is *not* an acceptable response to questions or critique.
   If you cannot explain and defend the changes you submit, do not submit them and open a high-quality bug report or feature request instead.
 
+- Before you open a pull request, read the discussions on related issues and pull requests, including closed ones.
+  Do not open a pull request for work someone else is already doing or for an approach we've ruled out.
+  If you're unsure whether we'd welcome your change, ask us in the existing discussion first.
+  Only humans may take part in these discussions.
+
 - Accounts that exercise bot-like behavior – like automated mass pull requests – will be permanently banned, whether they belong to a human or not.
 
 - LLM-generated comments must be concise and accurate, and you must be prepared to stand by them.
