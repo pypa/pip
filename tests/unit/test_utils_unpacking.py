@@ -177,6 +177,27 @@ class TestUnpackArchives:
             unzip_file(test_zip, self.tempdir)
         assert "trying to install outside target directory" in str(e.value)
 
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="symlinks are not available on Windows"
+    )
+    def test_unpack_zip_symlink_escape_failure(self) -> None:
+        """
+        Test unpacking a *.zip through a pre-existing symlink that points
+        outside the destination directory and expect exception
+        """
+        destination = os.path.join(self.tempdir, "destination")
+        outside = os.path.join(self.tempdir, "outside")
+        os.makedirs(destination)
+        os.makedirs(outside)
+        os.symlink(outside, os.path.join(destination, "link"))
+        test_zip = self.make_zip_file(
+            "test_zip.zip", ["pkg/link/outside_file.txt"]
+        )
+        with pytest.raises(InstallationError) as e:
+            unzip_file(test_zip, destination)
+        assert "trying to install outside target directory" in str(e.value)
+        assert not os.path.exists(os.path.join(outside, "outside_file.txt"))
+
     def test_unpack_zip_success(self) -> None:
         """
         Test unpacking a *.zip with regular files,
