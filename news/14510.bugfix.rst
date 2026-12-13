@@ -1,0 +1,1 @@
+Reject zip archive members that would be extracted outside the destination directory through a pre-existing symlink, matching tar extraction.
