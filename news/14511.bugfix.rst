@@ -1,0 +1,1 @@
+Resolve symlinks when checking zip entry paths in ``unzip_file``, matching the tar extraction path, so a pre-existing symlink in the destination cannot redirect extraction outside it.
