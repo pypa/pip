@@ -798,3 +798,43 @@ def test_handle_401_extracts_credentials_embedded_in_url(
     scheme, _, encoded = sent_headers["Authorization"].partition(" ")
     assert scheme == "Basic"
     assert base64.b64decode(encoded).decode() == "user:pass"
+    assert req.url == "http://example.com/simple/pkg/"
+
+
+def test_handle_401_strips_url_credentials_and_never_logs_secret_on_retry_401(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Retrying a 401 from a redirect URL with embedded credentials must strip
+    those credentials from ``request.url`` and never leak them in 401 warnings.
+    """
+    caplog.set_level(logging.WARNING)
+    auth = MultiDomainBasicAuth(prompting=False, keyring_provider="disabled")
+
+    url_with_creds = "http://ci-user:super-secret-token@example.com/simple/pkg/"
+    req = MockRequest(url_with_creds)
+    resp = MockResponse(b"")
+    resp.request = req
+    resp.url = url_with_creds
+    resp.status_code = 401
+
+    sent_urls: list[str | None] = []
+    connection = MockConnection()
+
+    def _send(sent_req: MockRequest, **kwargs: Any) -> MockResponse:
+        sent_urls.append(sent_req.url)
+        r = MockResponse(b"")
+        r.request = sent_req
+        r.status_code = 401
+        return r
+
+    connection._send = _send  # type: ignore[assignment]
+    resp.connection = connection
+
+    new_resp = auth.handle_401(resp)
+    auth.warn_on_401(new_resp)  # type: ignore[arg-type]
+
+    assert sent_urls == ["http://example.com/simple/pkg/"]
+    assert new_resp.request.url == "http://example.com/simple/pkg/"
+    assert "super-secret-token" not in caplog.text
+    assert "http://example.com/simple/pkg/" in caplog.text
+
