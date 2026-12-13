@@ -190,9 +190,7 @@ class TestUnpackArchives:
         os.makedirs(destination)
         os.makedirs(outside)
         os.symlink(outside, os.path.join(destination, "link"))
-        test_zip = self.make_zip_file(
-            "test_zip.zip", ["pkg/link/outside_file.txt"]
-        )
+        test_zip = self.make_zip_file("test_zip.zip", ["pkg/link/outside_file.txt"])
         with pytest.raises(InstallationError) as e:
             unzip_file(test_zip, destination)
         assert "trying to install outside target directory" in str(e.value)
