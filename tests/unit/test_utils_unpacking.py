@@ -177,6 +177,50 @@ class TestUnpackArchives:
             unzip_file(test_zip, self.tempdir)
         assert "trying to install outside target directory" in str(e.value)
 
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="symlinks are not created on Windows"
+    )
+    def test_unpack_zip_symlink_dir_escape(self) -> None:
+        """
+        Test unpacking a *.zip whose member is redirected outside the
+        target directory by a symlink already present in the destination
+        """
+        outside = os.path.join(self.tempdir, "outside")
+        location = os.path.join(self.tempdir, "location")
+        os.makedirs(outside)
+        os.makedirs(location)
+        os.symlink(outside, os.path.join(location, "link"))
+        files = ["regular_file.txt", os.path.join("link", "escape.txt")]
+        test_zip = self.make_zip_file("test_zip.zip", files)
+        with pytest.raises(InstallationError) as e:
+            unzip_file(test_zip, location)
+        assert "trying to install outside target directory" in str(e.value)
+        assert not os.path.exists(os.path.join(outside, "escape.txt"))
+
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="symlinks are not created on Windows"
+    )
+    def test_unpack_zip_symlink_file_escape(self) -> None:
+        """
+        Test unpacking a *.zip whose member would overwrite a file
+        outside the target directory through a pre-existing symlink
+        """
+        outside = os.path.join(self.tempdir, "outside")
+        location = os.path.join(self.tempdir, "location")
+        os.makedirs(outside)
+        os.makedirs(location)
+        target = os.path.join(outside, "target.txt")
+        with open(target, "w") as f:
+            f.write("original")
+        os.symlink(target, os.path.join(location, "evil.txt"))
+        files = ["regular_file.txt", "evil.txt"]
+        test_zip = self.make_zip_file("test_zip.zip", files)
+        with pytest.raises(InstallationError) as e:
+            unzip_file(test_zip, location)
+        assert "trying to install outside target directory" in str(e.value)
+        with open(target) as f:
+            assert f.read() == "original"
+
     def test_unpack_zip_success(self) -> None:
         """
         Test unpacking a *.zip with regular files,
