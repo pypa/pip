@@ -1348,7 +1348,9 @@ def test_rebuild_uses_ephemeral_wheel_cache(
         (new_origin,) = temp_dir.glob("pip-ephem-wheel-cache-*/**/origin.json")
         (wheel,) = new_origin.parent.glob("*.whl")
         assert wheel.is_file()
-        assert f"Stored in directory: {new_origin.parent.resolve()}" in result.stdout
+        assert os.path.normcase(
+            f"Stored in directory: {new_origin.parent.resolve()}"
+        ) in os.path.normcase(result.stdout)
         assert json.loads(new_origin.read_bytes()) == {
             "url": sdist.as_uri(),
             "archive_info": {
@@ -1407,7 +1409,9 @@ def test_wheel_cache_miss_preserves_sibling_origin(
         assert set(sibling.parent.iterdir()) == {sibling, origin}
         (temporary_origin,) = temp.glob("pip-ephem-wheel-cache-*/**/origin.json")
         directory = temporary_origin.parent
-    assert f"Stored in directory: {directory.resolve()}" in result.stdout
+    assert os.path.normcase(
+        f"Stored in directory: {directory.resolve()}"
+    ) in os.path.normcase(result.stdout)
     assert (directory / "simplewheel-2.0-py3-none-any.whl").is_file()
     assert json.loads((directory / "origin.json").read_bytes()) == full_origin
     if complete:
