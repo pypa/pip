@@ -56,6 +56,11 @@ This dynamic is especially pernicious because it poisons the well for mentoring 
 
 In practice, this means:
 
+- Issues and pull requests must be based on a real-world issue that can be encountered by a developer using only pip's command line interface.
+  Issues based on using pip's internal API directly, or on theoretical problems that haven't affected actual end users are not welcome, and will generally be ignored or closed without review.
+  All issues must include a reproducer using pip's command line interface, and a documented example of the problem occurring in real world code.
+  If you cannot provide a self-contained reproduction, describe the real world situation where the problem occurred for you. This is far more useful than an artificial LLM-generated example.
+
 - Pull requests that have an LLM product listed as co-author can't be merged and will be closed without further discussion.
   We cannot risk the copyright status of this project.
 
@@ -66,7 +71,16 @@ In practice, this means:
   "An LLM wrote it" is *not* an acceptable response to questions or critique.
   If you cannot explain and defend the changes you submit, do not submit them and open a high-quality bug report or feature request instead.
 
+- Before you open a pull request, read the discussions on related issues and pull requests, including closed ones.
+  Do not open a pull request for work someone else is already doing or for an approach we've ruled out.
+  If you're unsure whether we'd welcome your change, ask us in the existing discussion first.
+  Only humans may take part in these discussions.
+
 - Accounts that exercise bot-like behavior – like automated mass pull requests – will be permanently banned, whether they belong to a human or not.
+
+- Using an LLM to generate or "polish" comments makes it significantly more likely that the maintainers will ignore your comment.
+  Make sure that there is a *significant* benefit in terms of clarity from using an LLM, sufficient to offset that risk.
+  If in doubt, use your own words.
 
 - LLM-generated comments must be concise and accurate, and you must be prepared to stand by them.
   Do not post summaries unless you are certain that they add value to the discussion.
