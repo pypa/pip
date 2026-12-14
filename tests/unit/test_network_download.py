@@ -19,6 +19,7 @@ from pip._internal.exceptions import (
     SSLMissingError,
 )
 from pip._internal.models.link import Link
+from pip._internal.network.cache import SafeFileCache
 from pip._internal.network.download import (
     Downloader,
     _FileDownload,
@@ -659,7 +660,8 @@ def test_downloader_without_content_length(tmpdir: Path) -> None:
         assert downloaded_file.read() == body
 
 
-def test_resumed_download_caching(tmpdir: Path) -> None:
+@pytest.mark.parametrize("in_memory", [False, True])
+def test_resumed_download_caching(tmpdir: Path, in_memory: bool) -> None:
     """Test that resumed downloads are cached properly for future use."""
     cache_dir = tmpdir / "cache"
     session = PipSession(cache=str(cache_dir), resume_retries=5)
@@ -680,17 +682,18 @@ def test_resumed_download_caching(tmpdir: Path) -> None:
 
     with patch.object(Downloader, "_http_get", _http_get_mock):
         # Perform the download (incomplete then resumed)
-        filepath, _ = downloader(link, str(tmpdir))
+        if in_memory:
+            downloaded_bytes = downloader.download_bytes(link)
+        else:
+            filepath, _ = downloader(link, str(tmpdir))
+            downloaded_bytes = Path(filepath).read_bytes()
 
-        # Verify the file was downloaded correctly
-        with open(filepath, "rb") as downloaded_file:
-            downloaded_bytes = downloaded_file.read()
-            expected_bytes = b"0cfa7e9d-1868-4dd7-9fb3-f2561d5dfd89"
-            assert downloaded_bytes == expected_bytes
+    expected_bytes = b"0cfa7e9d-1868-4dd7-9fb3-f2561d5dfd89"
+    assert downloaded_bytes == expected_bytes
 
-        # Verify that the cache directory was created and contains cache files
-        # The resumed download should have been cached for future use
-        assert cache_dir.exists()
-        cache_files = list(cache_dir.rglob("*"))
-        # Should have cache files (both metadata and body files)
-        assert len([f for f in cache_files if f.is_file()]) == 2
+    cache = SafeFileCache(str(cache_dir))
+    assert cache.get(link.url) is not None
+    body = cache.get_body(link.url)
+    assert body is not None
+    with body:
+        assert body.read() == expected_bytes

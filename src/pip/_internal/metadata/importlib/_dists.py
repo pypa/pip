@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import email.message
+import functools
 import importlib.metadata
+import io
 import pathlib
 import zipfile
+import zlib
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from os import PathLike
 from typing import (
@@ -24,7 +27,6 @@ from pip._internal.metadata.base import (
 )
 from pip._internal.utils.misc import normalize_path
 from pip._internal.utils.packaging import get_requirement
-from pip._internal.utils.temp_dir import TempDirectory
 from pip._internal.utils.wheel import parse_wheel, read_wheel_metadata_file
 
 from ._compat import (
@@ -99,6 +101,31 @@ class WheelDistribution(importlib.metadata.Distribution):
         raise NotImplementedError
 
 
+class _MetadataFile(importlib.metadata.Distribution):
+    """A standalone METADATA file supplied by a package index."""
+
+    def __init__(self, contents: bytes) -> None:
+        # The parsed metadata is cached separately. Keep a lossless copy
+        # for callers that need the original text.
+        self._compressed = zlib.compress(contents, zlib.Z_BEST_SPEED)
+
+    @functools.cached_property
+    def metadata(self) -> importlib.metadata.PackageMetadata:
+        # Name and version checks would each parse the entire file again.
+        return super().metadata
+
+    def read_text(self, filename: str) -> str | None:
+        if filename != "METADATA":
+            return None
+
+        data = zlib.decompress(self._compressed)
+        with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as stream:
+            return stream.read()
+
+    def locate_file(self, path: str | PathLike[str]) -> pathlib.Path:
+        raise NotImplementedError
+
+
 class Distribution(BaseDistribution):
     def __init__(
         self,
@@ -123,15 +150,7 @@ class Distribution(BaseDistribution):
         filename: str,
         project_name: str,
     ) -> BaseDistribution:
-        # Generate temp dir to contain the metadata file, and write the file contents.
-        temp_dir = pathlib.Path(
-            TempDirectory(kind="metadata", globally_managed=True).path
-        )
-        metadata_path = temp_dir / "METADATA"
-        metadata_path.write_bytes(metadata_contents)
-        # Construct dist pointing to the newly created directory.
-        dist = importlib.metadata.Distribution.at(metadata_path.parent)
-        return cls(dist, metadata_path.parent, None)
+        return cls(_MetadataFile(metadata_contents), None, None)
 
     @classmethod
     def from_wheel(cls, wheel: Wheel, name: str) -> BaseDistribution:

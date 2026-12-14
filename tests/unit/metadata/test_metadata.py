@@ -15,6 +15,7 @@ from pip._internal.metadata import (
     get_wheel_distribution,
 )
 from pip._internal.metadata.base import FilesystemWheel
+from pip._internal.metadata.importlib import Distribution
 from pip._internal.models.direct_url import DIRECT_URL_METADATA_NAME
 
 from tests.lib.wheel import make_wheel
@@ -92,6 +93,19 @@ def test_dist_get_direct_url_valid_metadata(mock_read_text: mock.Mock) -> None:
     mock_read_text.assert_called_once_with(DIRECT_URL_METADATA_NAME)
     assert direct_url.url == "https://e.c/p.tgz"
     assert direct_url.archive_info
+
+
+@pytest.mark.no_auto_tempdir_manager
+def test_sidecar_metadata_without_tempdir() -> None:
+    contents = "Metadata-Version: 2.2\nName: demo\nVersion: 1\n\nFirst\nSecond\n"
+
+    dist = Distribution.from_metadata_file_contents(
+        contents.replace("\n", "\r\n").encode(), "demo-1-py3-none-any.whl", "demo"
+    )
+
+    assert dist.metadata_dict["description"] == "First\nSecond\n"
+    assert dist.read_text("METADATA") == contents
+    assert dist.info_location is None
 
 
 def test_metadata_dict(tmp_path: Path) -> None:
