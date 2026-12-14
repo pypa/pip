@@ -101,26 +101,61 @@ class WheelDistribution(importlib.metadata.Distribution):
         raise NotImplementedError
 
 
+_METADATA_BODY_SEPARATOR = "\n\n"
+
+
+def _split_metadata_description(
+    text: str, parsed_description: object
+) -> tuple[str, str]:
+    """Separate a Description stored in the core metadata message body.
+
+    Keep the complete text for non-string values such as multipart payloads.
+    """
+    if not isinstance(parsed_description, str) or not parsed_description:
+        return text, ""
+
+    prefix = text.removesuffix(parsed_description)
+    if prefix == text or not prefix.endswith(_METADATA_BODY_SEPARATOR):
+        return text, ""
+
+    return prefix, parsed_description
+
+
 class _MetadataFile(importlib.metadata.Distribution):
     """A standalone METADATA file supplied by a package index."""
 
     def __init__(self, contents: bytes) -> None:
-        # The parsed metadata is cached separately. Keep a lossless copy
-        # for callers that need the original text.
-        self._compressed = zlib.compress(contents, zlib.Z_BEST_SPEED)
+        with io.TextIOWrapper(io.BytesIO(contents), encoding="utf-8") as stream:
+            self._metadata_text = stream.read()
+        self._compressed_prefix: bytes | None = None
+        self._description = ""
 
     @functools.cached_property
     def metadata(self) -> importlib.metadata.PackageMetadata:
-        # Name and version checks would each parse the entire file again.
-        return super().metadata
+        text = self._read_metadata_text()
+        metadata = super().metadata
+        parsed_description = (
+            metadata["Description"] if "Description" in metadata else None
+        )
+        prefix, self._description = _split_metadata_description(
+            text, parsed_description
+        )
+        self._compressed_prefix = zlib.compress(prefix.encode(), zlib.Z_BEST_SPEED)
+        self._metadata_text = ""
+        return metadata
+
+    def _read_metadata_text(self) -> str:
+        if self._compressed_prefix is None:
+            return self._metadata_text
+
+        prefix = zlib.decompress(self._compressed_prefix).decode()
+        return prefix + self._description
 
     def read_text(self, filename: str) -> str | None:
         if filename != "METADATA":
             return None
 
-        data = zlib.decompress(self._compressed)
-        with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as stream:
-            return stream.read()
+        return self._read_metadata_text()
 
     def locate_file(self, path: str | PathLike[str]) -> pathlib.Path:
         raise NotImplementedError

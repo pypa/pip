@@ -681,7 +681,6 @@ def test_resumed_download_caching(tmpdir: Path, in_memory: bool) -> None:
     _http_get_mock = MagicMock(side_effect=responses)
 
     with patch.object(Downloader, "_http_get", _http_get_mock):
-        # Perform the download (incomplete then resumed)
         if in_memory:
             downloaded_bytes = downloader.download_bytes(link)
         else:

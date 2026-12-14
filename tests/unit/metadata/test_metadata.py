@@ -16,6 +16,7 @@ from pip._internal.metadata import (
 )
 from pip._internal.metadata.base import FilesystemWheel
 from pip._internal.metadata.importlib import Distribution
+from pip._internal.metadata.importlib._dists import _MetadataFile
 from pip._internal.models.direct_url import DIRECT_URL_METADATA_NAME
 
 from tests.lib.wheel import make_wheel
@@ -106,6 +107,39 @@ def test_sidecar_metadata_without_tempdir() -> None:
     assert dist.metadata_dict["description"] == "First\nSecond\n"
     assert dist.read_text("METADATA") == contents
     assert dist.info_location is None
+
+
+def test_sidecar_metadata_reuses_parsed_description() -> None:
+    contents = b"Metadata-Version: 2.2\nName: demo\nVersion: 1\n\nDescription\n"
+    metadata_file = _MetadataFile(contents)
+
+    description = metadata_file.metadata["Description"]
+
+    assert metadata_file._description is description
+    assert metadata_file.read_text("METADATA") == contents.decode()
+
+
+def test_sidecar_metadata_with_multipart_body() -> None:
+    contents = (
+        "Metadata-Version: 2.2\n"
+        "Name: demo\n"
+        "Version: 1\n"
+        "MIME-Version: 1.0\n"
+        "Content-Type: multipart/mixed; boundary=x\n"
+        "\n"
+        "--x\n"
+        "\n"
+        "body\n"
+        "--x--\n"
+    )
+
+    dist = Distribution.from_metadata_file_contents(
+        contents.encode(), "demo-1-py3-none-any.whl", "demo"
+    )
+
+    assert dist.raw_name == "demo"
+    assert str(dist.version) == "1"
+    assert dist.read_text("METADATA") == contents
 
 
 def test_metadata_dict(tmp_path: Path) -> None:
