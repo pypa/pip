@@ -837,4 +837,3 @@ def test_handle_401_strips_url_credentials_and_never_logs_secret_on_retry_401(
     assert new_resp.request.url == "http://example.com/simple/pkg/"
     assert "super-secret-token" not in caplog.text
     assert "http://example.com/simple/pkg/" in caplog.text
-

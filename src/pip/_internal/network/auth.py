@@ -573,9 +573,11 @@ class MultiDomainBasicAuth(AuthBase):
         if resp.status_code == 401:
             logger.warning(
                 "401 Error, Credentials not correct for %s",
-                redact_auth_from_url(resp.request.url)
-                if resp.request.url is not None
-                else None,
+                (
+                    redact_auth_from_url(resp.request.url)
+                    if resp.request.url is not None
+                    else None
+                ),
             )
 
     def save_credentials(self, resp: Response, **kwargs: Any) -> None:
