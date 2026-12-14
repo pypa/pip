@@ -1,0 +1,1 @@
+Honor hash-checking mode from build constraints when using ``--use-feature=inprocess-build-deps``.
