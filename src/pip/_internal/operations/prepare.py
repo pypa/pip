@@ -510,13 +510,10 @@ class RequirementPreparer:
             metadata_link,
         )
         # (2) Download the contents of the METADATA file, separate from the dist itself.
-        metadata_file = get_http_url(
-            metadata_link,
-            self._download,
-            hashes=metadata_link.as_hashes(),
-        )
-        with open(metadata_file.path, "rb") as f:
-            metadata_contents = f.read()
+        metadata_contents = self._download.download_bytes(metadata_link)
+        hashes = metadata_link.as_hashes()
+        if hashes:
+            hashes.check_against_chunks([metadata_contents])
         # (3) Generate a dist just from those file contents.
         metadata_dist = get_metadata_distribution(
             metadata_contents,
