@@ -1,0 +1,1 @@
+Reject package candidates with invalid ``Requires-Python`` or ``data-requires-python`` specifiers instead of accepting them.
