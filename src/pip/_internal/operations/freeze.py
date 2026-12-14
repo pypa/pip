@@ -5,7 +5,7 @@ import logging
 import os
 from collections.abc import Container, Generator, Iterable
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from pip._vendor.packaging.utils import NormalizedName, canonicalize_name
 from pip._vendor.packaging.version import InvalidVersion
@@ -18,6 +18,10 @@ from pip._internal.req.constructors import (
 )
 from pip._internal.req.req_file import COMMENT_RE
 from pip._internal.utils.direct_url_helpers import direct_url_as_pep440_direct_reference
+from pip._internal.utils.misc import redact_auth_from_requirement
+
+if TYPE_CHECKING:
+    from pip._internal.req.req_install import InstallRequirement
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +29,14 @@ logger = logging.getLogger(__name__)
 class _EditableInfo(NamedTuple):
     requirement: str
     comments: list[str]
+
+
+def _format_requirement_hint(req: InstallRequirement, line: str) -> str:
+    if req.link is None or "@" not in req.link.netloc:
+        return line
+    if req.req is not None and req.req.url:
+        return redact_auth_from_requirement(req.req)
+    return req.link.redacted_url
 
 
 def freeze(
@@ -96,8 +108,9 @@ def freeze(
                             isolated=isolated,
                         )
                     else:
+                        line = COMMENT_RE.sub("", line).strip()
                         line_req = install_req_from_line(
-                            COMMENT_RE.sub("", line).strip(),
+                            line,
                             isolated=isolated,
                         )
 
@@ -106,7 +119,7 @@ def freeze(
                             "Skipping line in requirement file [%s] because "
                             "it's not clear what it would install: %s",
                             req_file_path,
-                            line.strip(),
+                            _format_requirement_hint(line_req, line),
                         )
                         logger.info(
                             "  (add #egg=PackageName to the URL to avoid"
@@ -122,7 +135,7 @@ def freeze(
                                     "Requirement file [%s] contains %s, but "
                                     "package %r is not installed",
                                     req_file_path,
-                                    COMMENT_RE.sub("", line).strip(),
+                                    _format_requirement_hint(line_req, line),
                                     line_req.name,
                                 )
                             else:

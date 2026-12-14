@@ -663,6 +663,34 @@ def test_freeze_with_requirement_option(script: PipTestEnvironment) -> None:
     ) in result.stderr
 
 
+def test_freeze_requirement_diagnostics_redact_url_auth(
+    script: PipTestEnvironment,
+) -> None:
+    requirements = script.scratch_path / "requirements.txt"
+    requirements.write_text(
+        "missing @ https://user:fixture-password@example.com/pkg.tar.gz\n"
+        "public-pkg  @  https://example.com/pkg.tar.gz\n"
+        "https://fixture-token@example.com/unnamed.tar.gz\n"
+        "-e git+https://user:fixture-vcs-password@example.com/repo#egg=editable\n",
+        encoding="utf-8",
+    )
+    log_path = script.scratch_path / "freeze.log"
+
+    result = script.pip(
+        "--log", log_path, "freeze", "-r", requirements, expect_stderr=True
+    )
+
+    log = log_path.read_text(encoding="utf-8")
+    assert "missing @ https://user:****@example.com/pkg.tar.gz" in result.stderr
+    assert "public-pkg  @  https://example.com/pkg.tar.gz" in result.stderr
+    assert "git+https://user:****@example.com/repo#egg=editable" in result.stderr
+    assert "https://****@example.com/unnamed.tar.gz" in log
+    for output in (result.stdout, result.stderr, log):
+        assert "fixture-password" not in output
+        assert "fixture-token" not in output
+        assert "fixture-vcs-password" not in output
+
+
 def test_freeze_with_requirement_option_multiple(script: PipTestEnvironment) -> None:
     """
     Test that new requirements are created correctly with multiple
