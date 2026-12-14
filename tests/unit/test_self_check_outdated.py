@@ -250,18 +250,30 @@ class TestSelfCheckState:
         assert statefile_permissions == selfcheckdir_permissions == cache_permissions
 
 
-@patch("pip._internal.self_outdated_check._get_current_remote_pip_version")
+@pytest.mark.parametrize("zipapp", [False, True])
+@patch(
+    "pip._internal.self_outdated_check._get_current_remote_pip_version",
+    return_value=None,
+)
 @patch("pip._internal.self_outdated_check.get_default_environment")
 def test_fetch_suppressed_by_externally_managed(
-    mocked_env: Mock, mocked_get_remote: Mock, tmpdir: Path
+    mocked_env: Mock, mocked_get_remote: Mock, tmpdir: Path, zipapp: bool
 ) -> None:
     mocked_env.return_value.get_distribution.return_value = _make_installed_dist("1.0")
     fake_options = Values({"cache_dir": str(tmpdir)})
-    with patch(
-        "pip._internal.self_outdated_check.check_externally_managed",
-        side_effect=ExternallyManagedEnvironment("nope"),
+
+    with (
+        patch(
+            "pip._internal.self_outdated_check.running_under_zipapp",
+            return_value=zipapp,
+        ),
+        patch(
+            "pip._internal.self_outdated_check.check_externally_managed",
+            side_effect=ExternallyManagedEnvironment("nope"),
+        ),
     ):
         result = pip_self_version_check_fetch(session=Mock(), options=fake_options)
+
     assert result is None
     mocked_get_remote.assert_not_called()
 
@@ -278,6 +290,7 @@ def test_fetch_skipped_when_pip_not_installed(
     mocked_get_remote.assert_not_called()
 
 
+@patch("pip._internal.self_outdated_check.check_externally_managed", new=lambda: None)
 @patch("pip._internal.self_outdated_check.__version__", "24.2")
 @patch("pip._internal.self_outdated_check.running_under_zipapp", new=lambda: True)
 @patch("pip._internal.self_outdated_check._get_current_remote_pip_version")
@@ -292,6 +305,7 @@ def test_fetch_zipapp_compares_running_version(
     assert result == UpgradePrompt(old="24.2", new="24.3.1", show_upgrade_hint=False)
 
 
+@patch("pip._internal.self_outdated_check.check_externally_managed", new=lambda: None)
 @patch("pip._internal.self_outdated_check.__version__", "24.3.1")
 @patch("pip._internal.self_outdated_check.running_under_zipapp", new=lambda: True)
 @patch("pip._internal.self_outdated_check._get_current_remote_pip_version")
