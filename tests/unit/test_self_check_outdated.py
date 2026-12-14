@@ -15,6 +15,7 @@ from freezegun import freeze_time
 from pip._vendor.packaging.version import Version
 
 from pip._internal import self_outdated_check
+from pip._internal.metadata.importlib import Environment
 from pip._internal.self_outdated_check import (
     UpgradePrompt,
     pip_self_version_check_emit,
@@ -276,6 +277,30 @@ def test_fetch_skipped_when_pip_not_installed(
     result = pip_self_version_check_fetch(session=Mock(), options=fake_options)
     assert result is None
     mocked_get_remote.assert_not_called()
+
+
+@patch("pip._internal.self_outdated_check.check_externally_managed", new=lambda: None)
+@patch(
+    "pip._internal.self_outdated_check._get_current_remote_pip_version",
+    return_value=None,
+)
+def test_fetch_without_remote_version_does_not_parse_installed_version(
+    mocked_get_remote: Mock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dist_info = tmp_path / "pip-damaged.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        "Name: pip\nVersion: damaged\n", encoding="utf-8"
+    )
+    environment = Environment([str(tmp_path)])
+    monkeypatch.setattr(
+        self_outdated_check, "get_default_environment", lambda: environment
+    )
+
+    result = pip_self_version_check_fetch(Mock(), Values({"cache_dir": ""}))
+
+    assert result is None
+    mocked_get_remote.assert_called_once()
 
 
 @patch("pip._internal.self_outdated_check.__version__", "24.2")
