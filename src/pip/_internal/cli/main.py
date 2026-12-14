@@ -58,6 +58,7 @@ def _main(args: list[str] | None, *, cli: bool) -> int:
     from pip._internal.commands import create_command
     from pip._internal.exceptions import PipError
     from pip._internal.utils import deprecation
+    from pip._internal.utils.plugins import load_plugins
 
     if args is None:
         args = sys.argv[1:]
@@ -94,4 +95,5 @@ def _main(args: list[str] | None, *, cli: bool) -> int:
     command = create_command(cmd_name, isolated=("--isolated" in cmd_args))
     command._cli = cli
 
+    load_plugins()
     return command.main(cmd_args)
