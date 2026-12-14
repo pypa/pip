@@ -1,0 +1,1 @@
+Display the average download speed instead of the final instantaneous speed once a download finishes.
