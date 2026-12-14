@@ -804,11 +804,18 @@ class InstallCommand(RequirementCommand):
             lib_dir_list.append(data_dir)
 
         for lib_dir in lib_dir_list:
-            for item in os.listdir(lib_dir):
-                # Do not move library directories a second time as data.
+            items = os.listdir(lib_dir)
+            for item in items:
+                source = os.path.join(lib_dir, item)
+                # Do not move library directories a second time as data, but
+                # look inside their parents for data files (e.g. lib/somefile).
                 if lib_dir == data_dir:
-                    ddir = os.path.join(data_dir, item)
-                    if any(s.startswith(ddir) for s in lib_dir_list[:-1]):
+                    if source in lib_dir_list[:-1]:
+                        continue
+                    if any(s.startswith(source + os.sep) for s in lib_dir_list[:-1]):
+                        items.extend(
+                            os.path.join(item, child) for child in os.listdir(source)
+                        )
                         continue
 
                 target_item_dir = os.path.join(target_dir, item)
@@ -838,7 +845,8 @@ class InstallCommand(RequirementCommand):
                     else:
                         os.remove(target_item_dir)
 
-                shutil.move(os.path.join(lib_dir, item), target_item_dir)
+                ensure_dir(os.path.dirname(target_item_dir))
+                shutil.move(source, target_item_dir)
 
     def _determine_conflicts(
         self, to_install: list[InstallRequirement]
