@@ -30,6 +30,24 @@ class TestLink:
         assert repr(link) == expected
 
     @pytest.mark.parametrize(
+        "comes_from, expected_from",
+        [
+            (
+                "https://user:password@example.com/simple/pkg/",
+                "https://user:****@example.com/simple/pkg/",
+            ),
+            (
+                "https://example.com/simple/pkg/",
+                "https://example.com/simple/pkg/",
+            ),
+        ],
+    )
+    def test_str_redacts_comes_from(self, comes_from: str, expected_from: str) -> None:
+        link = Link("https://example.com/pkg-1.0.tar.gz", comes_from=comes_from)
+        assert str(link) == f"https://example.com/pkg-1.0.tar.gz (from {expected_from})"
+        assert repr(link) == f"<Link {link}>"
+
+    @pytest.mark.parametrize(
         "url, expected",
         [
             ("http://yo/wheel.whl", "wheel.whl"),

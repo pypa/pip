@@ -1,0 +1,1 @@
+Redact credentials in the page URL shown when logging a found link.
