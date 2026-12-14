@@ -1,0 +1,1 @@
+Document how to disable the automatic fallback to a user install.

@@ -1074,7 +1074,13 @@ explained in the python documentation for the `site.USER_BASE
 This mode of installation can be turned on by specifying the :ref:`--user
 <install_--user>` option to ``pip install``.
 
-Moreover, the "user scheme" can be customized by setting the
+When the regular site-packages directory is not writable, pip can fall back to
+a user install. To disable this fallback, set the environment variable
+``PIP_USER`` to ``0`` or set ``user = false`` under ``[global]`` in a
+:doc:`pip configuration file <topics/configuration>`. An explicit
+:ref:`--user <install_--user>` on the command line overrides either setting.
+
+The "user scheme" can be customized by setting the
 ``PYTHONUSERBASE`` environment variable, which updates the value of
 ``site.USER_BASE``.
 
