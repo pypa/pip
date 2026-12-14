@@ -22,6 +22,7 @@ from pip._internal.req.req_uninstall import (
     compress_for_rename,
     uninstallation_paths,
 )
+from pip._internal.utils.misc import normalize_path
 
 from tests.lib.filesystem import create_file
 
@@ -286,6 +287,27 @@ class TestUninstallPathSet:
 
         ups.add(file_nonexistent)
         assert ups._paths == {file_extant}
+
+    def test_add_sibling_of_prefix(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            pip._internal.req.req_uninstall,
+            "running_under_virtualenv",
+            lambda: True,
+        )
+        monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
+        inside = tmp_path / "venv" / "inside.txt"
+        outside = tmp_path / "venv2" / "outside.txt"
+        create_file(inside)
+        create_file(outside)
+
+        ups = UninstallPathSet(dist=Mock())
+        ups.add(str(inside))
+        ups.add(str(outside))
+
+        assert ups._paths == {normalize_path(str(inside))}
+        assert ups._refuse == {normalize_path(str(outside))}
 
     def test_add_pth(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
