@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from collections import namedtuple
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pip._vendor.packaging.requirements import InvalidRequirement
 
@@ -13,6 +13,9 @@ from pip._internal.exceptions import (
 )
 from pip._internal.utils.compat import tomllib
 from pip._internal.utils.packaging import get_requirement
+
+if TYPE_CHECKING:
+    from pip._internal.req.req_install import InstallRequirement
 
 
 def _is_list_of_str(obj: Any) -> bool:
@@ -28,34 +31,14 @@ BuildSystemDetails = namedtuple(
 )
 
 
-def load_pyproject_toml(
-    pyproject_toml: str, setup_py: str, req_name: str
-) -> BuildSystemDetails:
-    """Load the pyproject.toml file.
-
-    Parameters:
-        pyproject_toml - Location of the project's pyproject.toml file
-        setup_py - Location of the project's setup.py file
-        req_name - The name of the requirement we're processing (for
-                   error reporting)
-
-    Returns:
-        None if we should use the legacy code path, otherwise a tuple
-        (
-            requirements from pyproject.toml,
-            name of PEP 517 backend,
-            requirements we should check are installed after setting
-                up the build environment
-            directory paths to import the backend from (backend-path),
-                relative to the project root.
-        )
-    """
+def load_pyproject_toml(req: InstallRequirement) -> BuildSystemDetails:
+    """Read and validate a requirement's build-system configuration."""
+    pyproject_toml = req.pyproject_toml_path
     has_pyproject = os.path.isfile(pyproject_toml)
-    has_setup = os.path.isfile(setup_py)
 
-    if not has_pyproject and not has_setup:
+    if not has_pyproject and not os.path.isfile(req.setup_py_path):
         raise InstallationError(
-            f"{req_name} does not appear to be a Python project: "
+            f"{req} does not appear to be a Python project: "
             f"neither 'setup.py' nor 'pyproject.toml' found."
         )
 
@@ -82,13 +65,13 @@ def load_pyproject_toml(
 
     # Specifying the build-system table but not the requires key is invalid
     if "requires" not in build_system:
-        raise MissingPyProjectBuildRequires(package=req_name)
+        raise MissingPyProjectBuildRequires(package=req.format_for_diagnostic())
 
     # Error out if requires is not a list of strings
     requires = build_system["requires"]
     if not _is_list_of_str(requires):
         raise InvalidPyProjectBuildRequires(
-            package=req_name,
+            package=req.format_for_diagnostic(),
             reason="It is not a list of strings.",
         )
 
@@ -98,7 +81,7 @@ def load_pyproject_toml(
             get_requirement(requirement)
         except InvalidRequirement as error:
             raise InvalidPyProjectBuildRequires(
-                package=req_name,
+                package=req.format_for_diagnostic(),
                 reason=f"It contains an invalid requirement: {requirement!r}",
             ) from error
 
