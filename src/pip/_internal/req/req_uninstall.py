@@ -5,7 +5,7 @@ import os
 import shutil
 import sys
 import sysconfig
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Collection, Generator, Iterable
 from importlib.util import cache_from_source
 from typing import Any
 
@@ -117,16 +117,27 @@ def compact(paths: Iterable[str]) -> set[str]:
     return short_paths
 
 
-def compress_for_rename(paths: Iterable[str]) -> set[str]:
+def compress_for_rename(
+    paths: Iterable[str], *, preserve_directories: Iterable[str] = ()
+) -> set[str]:
     """Returns a set containing the paths that need to be renamed.
 
     This set may include directories when the original sequence of paths
-    included every file on disk.
+    included every file on disk. Keep the specified directories and their
+    ancestors in place, even if all their files are being removed.
     """
     case_map = {os.path.normcase(p): p for p in paths}
     remaining = set(case_map)
     unchecked = sorted({os.path.split(p)[0] for p in case_map.values()}, key=len)
     wildcards: set[str] = set()
+
+    # Moving an ancestor would also move the directory we need to keep.
+    preserve: set[str] = set()
+    for directory in preserve_directories:
+        directory = os.path.normcase(os.path.normpath(directory))
+        while directory and directory not in preserve:
+            preserve.add(directory)
+            directory = os.path.dirname(directory)
 
     def norm_join(*a: str) -> str:
         return os.path.normcase(os.path.join(*a))
@@ -135,11 +146,11 @@ def compress_for_rename(paths: Iterable[str]) -> set[str]:
         if any(os.path.normcase(root).startswith(w) for w in wildcards):
             # This directory has already been handled.
             continue
+        if os.path.normcase(root) in preserve:
+            continue
 
         all_files: set[str] = set()
-        all_subdirs: set[str] = set()
-        for dirname, subdirs, files in os.walk(root):
-            all_subdirs.update(norm_join(root, dirname, d) for d in subdirs)
+        for dirname, _, files in os.walk(root):
             all_files.update(norm_join(root, dirname, f) for f in files)
         # If all the files we found are in our remaining set of files to
         # remove, then remove them from the latter set and add a wildcard
@@ -255,7 +266,7 @@ class StashedUninstallPathSet:
             return os.path.join(save_dir.path, relpath)
         return save_dir.path
 
-    def stash(self, path: str) -> str:
+    def stash(self, path: str, *, preserve_directories: Collection[str] = ()) -> str:
         """Move a path into temporary storage and return its new location."""
         path_is_dir = os.path.isdir(path) and not os.path.islink(path)
         if path_is_dir:
@@ -280,12 +291,17 @@ class StashedUninstallPathSet:
             raise
         self._moves.append((path, new_path))
 
+        # os.removedirs() cannot stop at a linked directory.
         old_parent, name = os.path.split(path)
-        if old_parent and name:
+        while old_parent and name:
+            if os.path.normcase(old_parent) in preserve_directories:
+                break
+
             try:
-                os.removedirs(old_parent)
+                os.rmdir(old_parent)
             except OSError:
-                pass
+                break
+            old_parent, name = os.path.split(old_parent)
 
         return new_path
 
@@ -368,10 +384,43 @@ class UninstallPathSet:
         self._pth: dict[str, UninstallPthEntries] = {}
         self._dist = dist
         self._moved_paths = StashedUninstallPathSet()
+        self._linked_directories: set[str] = set()
+        self._checked_directories: set[str] = set()
+
         # Create local cache of normalize_path results. Creating an UninstallPathSet
         # can result in hundreds/thousands of redundant calls to normalize_path with
         # the same args, which hurts performance.
         self._normalize_path_cached = functools.lru_cache(normalize_path)
+
+    def _record_linked_directories(self, path: str) -> None:
+        """Keep directory links used by installed files and their targets."""
+        pending = [path]
+        while pending:
+            path = pending.pop()
+            if path in self._checked_directories:
+                continue
+
+            self._checked_directories.add(path)
+            parent, name = os.path.split(path)
+            if not name:
+                continue
+
+            pending.append(parent)
+
+            # Resolve the parent separately to identify the link itself.
+            resolved_parent = self._normalize_path_cached(parent)
+            entry = os.path.join(resolved_parent, name)
+            target = self._normalize_path_cached(path)
+            if entry == target:
+                continue
+
+            self._linked_directories.update((entry, target))
+
+            # realpath skips intermediate links, which may also be inside
+            # a directory that would otherwise be removed as a whole.
+            if os.path.islink(entry):
+                destination = os.path.join(resolved_parent, os.readlink(entry))
+                pending.append(os.path.normcase(os.path.normpath(destination)))
 
     def _permitted(self, path: str) -> bool:
         """
@@ -389,7 +438,12 @@ class UninstallPathSet:
 
         # we normalize the head to resolve parent directory symlinks, but not
         # the tail, since we only want to uninstall symlinks, not their targets
-        path = os.path.join(self._normalize_path_cached(head), os.path.normcase(tail))
+        normalized_head = self._normalize_path_cached(head)
+        original_head = self._normalize_path_cached(head, resolve_symlinks=False)
+        if normalized_head != original_head:
+            self._record_linked_directories(original_head)
+
+        path = os.path.join(normalized_head, os.path.normcase(tail))
 
         if not os.path.exists(path):
             return
@@ -430,11 +484,14 @@ class UninstallPathSet:
             if auto_confirm or self._allowed_to_proceed(verbose):
                 moved = self._moved_paths
 
-                for_rename = compress_for_rename(self._paths)
+                for_rename = compress_for_rename(
+                    self._paths,
+                    preserve_directories=self._linked_directories,
+                )
 
                 try:
                     for path in sorted(compact(for_rename)):
-                        moved.stash(path)
+                        moved.stash(path, preserve_directories=self._linked_directories)
                         logger.verbose("Removing file or directory %s", path)
 
                     for pth in self._pth.values():
@@ -473,7 +530,13 @@ class UninstallPathSet:
         _display("Would not remove (might be manually added):", will_skip)
         _display("Would not remove (outside of prefix):", self._refuse)
         if verbose:
-            _display("Will actually move:", compress_for_rename(self._paths))
+            _display(
+                "Will actually move:",
+                compress_for_rename(
+                    self._paths,
+                    preserve_directories=self._linked_directories,
+                ),
+            )
 
         return ask("Proceed (Y/n)? ", ("y", "n", "")) != "n"
 
