@@ -82,11 +82,13 @@ def _get_cache_dir(
     """
     cache_available = bool(wheel_cache.cache_dir)
     assert req.link
-    if cache_available and _should_cache(req):
+    if cache_available and not req.wheel_cache_entry_rejected and _should_cache(req):
         cache_dir = wheel_cache.get_path_for_link(req.link)
-    else:
-        cache_dir = wheel_cache.get_ephem_path_for_link(req.link)
-    return cache_dir
+        if req.link.is_vcs or wheel_cache.can_store_archive(
+            cache_dir, req.download_origin
+        ):
+            return cache_dir
+    return wheel_cache.get_ephem_path_for_link(req.link)
 
 
 def _verify_one(req: InstallRequirement, wheel_path: str) -> None:
@@ -237,11 +239,8 @@ def build(
             )
             if wheel_file:
                 # Record the download origin in the cache
-                if req.download_info is not None:
-                    # download_info is guaranteed to be set because when we build an
-                    # InstallRequirement it has been through the preparer before, but
-                    # let's be cautious.
-                    wheel_cache.record_download_origin(cache_dir, req.download_info)
+                if req.download_origin is not None:
+                    wheel_cache.record_download_origin(cache_dir, req.download_origin)
                 # Update the link for this.
                 req.link = Link(path_to_url(wheel_file))
                 req.local_file_path = req.link.file_path

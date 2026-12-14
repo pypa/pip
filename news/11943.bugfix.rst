@@ -1,0 +1,7 @@
+Compute SHA-256, SHA-384, and SHA-512 from source archives for newly built wheel
+cache entries so they can be checked against any of pip's supported strong hashes.
+For these archives, direct URL metadata, installation reports, and lockfiles use
+SHA-256 when the source link specifies a weaker hash algorithm.
+Use the temporary wheel cache for a rebuild when the recorded source hashes
+do not satisfy the requirement, or when another wheel variant already occupies
+the cache directory and its recorded archive origin does not match in full.

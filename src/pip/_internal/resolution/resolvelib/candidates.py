@@ -316,11 +316,11 @@ class LinkCandidate(_InstallRequirementBackedCandidate):
             if cache_entry.persistent and template.link is template.original_link:
                 ireq.cached_wheel_source_link = source_link
             if cache_entry.origin is not None:
-                ireq.download_info = cache_entry.origin
+                ireq.download_origin = cache_entry.origin
             else:
                 # Legacy cache entry that does not have origin.json.
-                # download_info may miss the archive_info.hashes field.
-                ireq.download_info = direct_url_from_link(
+                # The origin may miss the archive_info.hashes field.
+                ireq.download_origin = direct_url_from_link(
                     source_link, link_is_in_wheel_cache=cache_entry.persistent
                 )
 

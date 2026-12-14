@@ -1,4 +1,7 @@
+import hashlib
+import json
 import os
+import shutil
 from pathlib import Path
 from typing import NoReturn
 
@@ -11,6 +14,8 @@ from pip._internal.models.direct_url import ArchiveInfo, DirectUrl
 from pip._internal.models.link import Link
 from pip._internal.utils.misc import ensure_dir
 from pip._internal.utils.urls import path_to_url
+
+from tests.lib import TestData
 
 
 def test_falsey_path_none() -> None:
@@ -121,6 +126,54 @@ def test_get_cache_entry(tmpdir: Path) -> None:
     assert not entry.persistent
 
     assert wc.get_cache_entry(other_link, "other", supported_tags) is None
+
+
+def test_can_store_archive_requires_all_hashes_to_match(
+    tmp_path: Path, shared_data: TestData
+) -> None:
+    archive = shared_data.packages / "simplewheel-2.0.tar.gz"
+    link = Link(f"{archive.as_uri()}#subdirectory=.")
+    directory = WheelCache(str(tmp_path)).get_path_for_link(link)
+    Path(directory).mkdir(parents=True)
+    shutil.copy(
+        shared_data.packages / "simplewheel-2.0-py2.py3-none-any.whl", directory
+    )
+
+    data = archive.read_bytes()
+    hashes = {
+        name: hashlib.new(name, data).hexdigest()
+        for name in ("sha256", "sha384", "sha512")
+    }
+    origin = DirectUrl(
+        url=link.url_without_fragment,
+        subdirectory=link.subdirectory_fragment,
+        archive_info=ArchiveInfo(hashes=hashes),
+    )
+    WheelCache.record_download_origin(directory, origin)
+    assert WheelCache.can_store_archive(directory, origin)
+
+    stored = json.loads((Path(directory) / "origin.json").read_bytes())
+    assert stored["archive_info"]["hash"] == f"sha256={hashes['sha256']}"
+    stored["archive_info"]["hashes"]["sha384"] = hashlib.sha384(b"other").hexdigest()
+    WheelCache.record_download_origin(directory, DirectUrl.from_dict(stored))
+    assert not WheelCache.can_store_archive(directory, origin)
+
+
+def test_unreadable_wheel_cache_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = WheelCache(str(tmp_path))
+    link = Link("https://example.org/demo-1.0.tar.gz")
+    directory = cache.get_path_for_link(link)
+    Path(directory).mkdir(parents=True)
+
+    def deny_listdir(path: str) -> NoReturn:
+        raise PermissionError(path)
+
+    monkeypatch.setattr(os, "listdir", deny_listdir)
+    assert cache.get_cache_entry(link, "demo", [Tag("py3", "none", "any")]) is None
+    origin = DirectUrl(url=link.url, archive_info=ArchiveInfo())
+    assert not cache.can_store_archive(directory, origin)
 
 
 def test_simple_wheel_cache_ignores_cache_for_existing_directory(

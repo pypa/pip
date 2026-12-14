@@ -8,6 +8,7 @@ import sys
 import uuid
 import zipfile
 from collections.abc import Collection, Iterable
+from dataclasses import replace
 from optparse import Values
 from pathlib import Path
 from typing import Any
@@ -30,14 +31,14 @@ from pip._internal.metadata import (
     get_wheel_distribution,
 )
 from pip._internal.metadata.base import FilesystemWheel
-from pip._internal.models.direct_url import DirectUrl
+from pip._internal.models.direct_url import ArchiveInfo, DirectUrl
 from pip._internal.models.link import Link
 from pip._internal.operations.build.metadata import generate_metadata
 from pip._internal.operations.build.metadata_editable import generate_editable_metadata
 from pip._internal.pyproject import load_pyproject_toml, make_pyproject_path
 from pip._internal.req.req_uninstall import UninstallPathSet
 from pip._internal.utils.deprecation import deprecated
-from pip._internal.utils.hashes import Hashes
+from pip._internal.utils.hashes import FAVORITE_HASH, STRONG_HASHES, Hashes
 from pip._internal.utils.misc import (
     ConfiguredBuildBackendHookCaller,
     ask_path_exists,
@@ -113,10 +114,12 @@ class InstallRequirement:
         # built wheels, this is the source link corresponding to the cache entry, which
         # was used to download and build the cached wheel.
         self.cached_wheel_source_link: Link | None = None
+        # A rebuild after rejecting a cache entry must not replace the origin
+        # shared by the other wheels in that directory.
+        self.wheel_cache_entry_rejected = False
 
-        # Information about the location of the artifact that was downloaded . This
-        # property is guaranteed to be set in resolver results.
-        self.download_info: DirectUrl | None = None
+        # Full provenance for writing and checking the locally built wheel cache.
+        self.download_origin: DirectUrl | None = None
 
         # Path to any downloaded or already-existing package.
         self.local_file_path: str | None = None
@@ -267,6 +270,28 @@ class InstallRequirement:
     def source_link(self) -> Link | None:
         """The link selected before wheel-cache substitution."""
         return self._source_link
+
+    @property
+    def download_info(self) -> DirectUrl | None:
+        """Origin to publish in reports, lockfiles and direct_url.json."""
+        origin = self.download_origin
+        link = self.source_link
+        if origin is None or origin.archive_info is None:
+            return origin
+        if link is None or link.is_wheel:
+            return origin
+
+        hashes = origin.archive_info.hashes
+        # Leave other hash sets, including single-hash cache entries, as they are.
+        if hashes is None or hashes.keys() != set(STRONG_HASHES):
+            return origin
+
+        # Preserve the source link's choice of algorithm, using the digest
+        # computed from the archive.
+        name = link.hash_name
+        if name is None or name not in hashes:
+            name = FAVORITE_HASH
+        return replace(origin, archive_info=ArchiveInfo(hashes={name: hashes[name]}))
 
     def set_source_link(self, link: Link) -> None:
         """Record the selected source link, rejecting later changes."""
