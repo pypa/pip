@@ -200,6 +200,32 @@ def test_completion_alone(autocomplete_script: PipTestEnvironment) -> None:
     ), ("completion alone failed -- " + result.stderr)
 
 
+@pytest.mark.parametrize(
+    "words, expected", [("pip un", "uninstall"), ("pip install r", "requirements.txt")]
+)
+def test_completion_avoids_main_parser(
+    autocomplete_script: PipTestEnvironment,
+    monkeypatch: pytest.MonkeyPatch,
+    data: TestData,
+    words: str,
+    expected: str,
+) -> None:
+    env = autocomplete_script.environ
+    monkeypatch.setitem(env, "PIP_AUTO_COMPLETE", "1")
+    monkeypatch.setitem(env, "COMP_WORDS", words)
+    monkeypatch.setitem(env, "COMP_CWORD", str(len(words.split()) - 1))
+    # Block eager imports in the CLI entry point as well as autocomplete().
+    result = autocomplete_script.run(
+        "python",
+        "-c",
+        "import sys; sys.modules['pip._internal.cli.main_parser'] = None; "
+        "from pip._internal.cli.main import cli; cli()",
+        cwd=data.completion_paths,
+        expect_error=True,
+    )
+    assert expected in result.stdout.split()
+
+
 def test_completion_for_un_snippet(autocomplete: DoAutocomplete) -> None:
     """
     Test getting completion for ``un`` should return uninstall

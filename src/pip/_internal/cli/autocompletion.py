@@ -5,11 +5,19 @@ from __future__ import annotations
 import optparse
 import os
 import sys
-from collections.abc import Iterable
-from itertools import chain
+from collections.abc import Iterable, Iterator
 
-from pip._internal.cli.main_parser import create_main_parser
 from pip._internal.commands import commands_dict, create_command
+
+
+def _main_options() -> Iterator[optparse.Option]:
+    # Completing a command name needs neither the parser nor its imports.
+    from pip._internal.cli.main_parser import create_main_parser
+
+    parser = create_main_parser()
+    for group in parser.option_groups:
+        yield from group.option_list
+    yield from parser.option_list
 
 
 def autocomplete() -> None:
@@ -28,7 +36,6 @@ def autocomplete() -> None:
     except IndexError:
         current = ""
 
-    parser = create_main_parser()
     subcommands = list(commands_dict)
     options = []
 
@@ -112,18 +119,13 @@ def autocomplete() -> None:
                 if handler_name.startswith(current):
                     print(handler_name)
     else:
-        # show main parser options only when necessary
-
-        opts = [i.option_list for i in parser.option_groups]
-        opts.append(parser.option_list)
-        flattened_opts = chain.from_iterable(opts)
         if current.startswith("-"):
-            for opt in flattened_opts:
+            for opt in _main_options():
                 if opt.help != optparse.SUPPRESS_HELP:
                     subcommands += opt._long_opts + opt._short_opts
         else:
             # get completion type given cwords and all available options
-            completion_type = get_path_completion_type(cwords, cword, flattened_opts)
+            completion_type = get_path_completion_type(cwords, cword, _main_options())
             if completion_type:
                 subcommands = list(auto_complete_paths(current, completion_type))
 

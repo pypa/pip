@@ -1,0 +1,1 @@
+Speed up shell completion of command names and local paths after ``pip install`` by avoiding unnecessary command-line parser imports.

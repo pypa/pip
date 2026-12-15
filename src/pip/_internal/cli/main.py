@@ -54,9 +54,6 @@ def _main(args: list[str] | None, *, cli: bool) -> int:
     # if we use ``multiprocessing`` module,
     # which imports __main__ for each spawned subprocess.
     from pip._internal.cli.autocompletion import autocomplete
-    from pip._internal.cli.main_parser import parse_command
-    from pip._internal.commands import create_command
-    from pip._internal.exceptions import PipError
     from pip._internal.utils import deprecation
 
     if args is None:
@@ -74,6 +71,10 @@ def _main(args: list[str] | None, *, cli: bool) -> int:
     deprecation.install_warning_logger()
 
     autocomplete()
+
+    from pip._internal.cli.main_parser import parse_command
+    from pip._internal.commands import create_command
+    from pip._internal.exceptions import PipError
 
     try:
         cmd_name, cmd_args = parse_command(args)
