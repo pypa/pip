@@ -6,12 +6,14 @@ These are written according to the order they are called in.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import pathlib
 import subprocess
 import tempfile
 import unicodedata
 from collections.abc import Iterator
+from urllib.parse import quote
 
 from nox.sessions import Session
 
@@ -111,8 +113,8 @@ def generate_authors(filename: str) -> None:
         fp.write("\n")
 
 
-def commit_file(session: Session, filename: str, *, message: str) -> None:
-    session.run("git", "add", filename, external=True, silent=True)
+def commit_files(session: Session, *filenames: str, message: str) -> None:
+    session.run("git", "add", *filenames, external=True, silent=True)
     session.run("git", "commit", "-m", message, external=True, silent=True)
 
 
@@ -135,6 +137,24 @@ def update_version_file(version: str, filepath: str) -> None:
                 f.write(line)
 
     assert file_modified, f"Version file {filepath} did not get modified"
+
+
+def update_vendored_sbom(version: str, filepath: str) -> None:
+    path = pathlib.Path(filepath)
+    sbom = json.loads(path.read_text(encoding="utf-8"))
+    root = sbom["metadata"]["component"]
+    old_ref = root["bom-ref"]
+    purl = f"pkg:pypi/pip@{quote(version, safe='')}"
+    # vendoring lists pip both as the BOM's subject and as a component.
+    for component in [root, *sbom["components"]]:
+        if component.get("bom-ref") == old_ref:
+            component["version"] = version
+            component["purl"] = purl
+            component["bom-ref"] = purl
+    for dependency in sbom["dependencies"]:
+        if dependency["ref"] == old_ref:
+            dependency["ref"] = purl
+    path.write_text(json.dumps(sbom, indent=2, sort_keys=True), encoding="utf-8")
 
 
 def create_git_tag(session: Session, tag_name: str, *, message: str) -> None:

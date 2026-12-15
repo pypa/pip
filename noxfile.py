@@ -3,6 +3,7 @@
 import argparse
 import glob
 import os
+import runpy
 import shutil
 import sys
 from collections.abc import Iterator
@@ -27,6 +28,7 @@ LOCATIONS = {
 
 AUTHORS_FILE = "AUTHORS.txt"
 VERSION_FILE = "src/pip/__init__.py"
+SBOM_FILE = "src/pip/_vendor/bom.cdx.json"
 
 
 def run_with_protected_pip(session: nox.Session, *arguments: str) -> None:
@@ -291,8 +293,13 @@ def vendoring(session: nox.Session) -> None:
 
     session.install("vendoring~=1.4.0", "--constraint", "tools/constraints.txt")
 
+    def sync(*args: str) -> None:
+        session.run("vendoring", "sync", *args)
+        version = runpy.run_path(VERSION_FILE)["__version__"]
+        release.update_vendored_sbom(version, SBOM_FILE)
+
     if not (args.upgrade or args.upgrade_all):
-        session.run("vendoring", "sync", "-v")
+        sync("-v")
         return
 
     def pinned_requirements(path: Path) -> Iterator[tuple[str, str]]:
@@ -330,7 +337,7 @@ def vendoring(session: nox.Session) -> None:
             continue  # no change, nothing more to do here.
 
         # synchronize the contents
-        session.run("vendoring", "sync")
+        sync()
 
         # Determine the correct message
         message = f"Upgrade {name} to {new_version}"
@@ -340,7 +347,7 @@ def vendoring(session: nox.Session) -> None:
         news_file.write_text(message + "\n")  # "\n" appeases end-of-line-fixer
 
         # Commit the changes
-        release.commit_file(session, ".", message=message)
+        release.commit_files(session, ".", message=message)
 
 
 @nox.session
@@ -384,7 +391,7 @@ def prepare_release(session: nox.Session) -> None:
     session.log(f"# Updating {AUTHORS_FILE}")
     release.generate_authors(AUTHORS_FILE)
     if release.modified_files_in_git():
-        release.commit_file(session, AUTHORS_FILE, message=f"Update {AUTHORS_FILE}")
+        release.commit_files(session, AUTHORS_FILE, message=f"Update {AUTHORS_FILE}")
     else:
         session.log(f"# No changes to {AUTHORS_FILE}")
 
@@ -398,7 +405,8 @@ def prepare_release(session: nox.Session) -> None:
 
     session.log(f"# Bumping for release {version}")
     release.update_version_file(version, VERSION_FILE)
-    release.commit_file(session, VERSION_FILE, message="Bump for release")
+    release.update_vendored_sbom(version, SBOM_FILE)
+    release.commit_files(session, VERSION_FILE, SBOM_FILE, message="Bump for release")
 
     session.log("# Tagging release")
     release.create_git_tag(session, version, message=f"Release {version}")
@@ -406,7 +414,10 @@ def prepare_release(session: nox.Session) -> None:
     session.log("# Bumping for development")
     next_dev_version = release.get_next_development_version(version)
     release.update_version_file(next_dev_version, VERSION_FILE)
-    release.commit_file(session, VERSION_FILE, message="Bump for development")
+    release.update_vendored_sbom(next_dev_version, SBOM_FILE)
+    release.commit_files(
+        session, VERSION_FILE, SBOM_FILE, message="Bump for development"
+    )
 
 
 @nox.session(name="build-release")
