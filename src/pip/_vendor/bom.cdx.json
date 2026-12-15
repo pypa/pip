@@ -3,9 +3,11 @@
   "bomFormat": "CycloneDX",
   "components": [
     {
-      "bom-ref": "bom-ref:pip",
+      "bom-ref": "pkg:pypi/pip@27.0.dev0",
       "name": "pip",
-      "type": "library"
+      "purl": "pkg:pypi/pip@27.0.dev0",
+      "type": "library",
+      "version": "27.0.dev0"
     },
     {
       "bom-ref": "pkg:pypi/CacheControl@0.14.4",
@@ -156,7 +158,7 @@
         "pkg:pypi/truststore@0.10.5",
         "pkg:pypi/urllib3@2.8.0"
       ],
-      "ref": "bom-ref:pip"
+      "ref": "pkg:pypi/pip@27.0.dev0"
     },
     {
       "ref": "pkg:pypi/CacheControl@0.14.4"
@@ -215,9 +217,11 @@
   ],
   "metadata": {
     "component": {
-      "bom-ref": "bom-ref:pip",
+      "bom-ref": "pkg:pypi/pip@27.0.dev0",
       "name": "pip",
-      "type": "library"
+      "purl": "pkg:pypi/pip@27.0.dev0",
+      "type": "library",
+      "version": "27.0.dev0"
     },
     "tools": [
       {

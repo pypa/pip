@@ -113,7 +113,7 @@ Automatic Vendoring
 Vendoring is automated via the `vendoring <https://pypi.org/project/vendoring/>`_ tool from the content of
 ``pip/_vendor/vendor.txt`` and the different patches in
 ``tools/vendoring/patches``.
-Launch it via ``vendoring sync . -v`` (requires ``vendoring>=0.2.2``).
+Run ``nox -s vendoring`` to sync the libraries and update pip's SBOM.
 Tool configuration is done via ``pyproject.toml``.
 
 To update the vendored library versions, we have a session defined in ``nox``.
