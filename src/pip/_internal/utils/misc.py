@@ -570,6 +570,23 @@ def redact_auth_from_requirement(req: Requirement) -> str:
     return str(req).replace(req.url, redact_auth_from_url(req.url))
 
 
+def redact_auth_from_comes_from(comes_from: str) -> str:
+    """Replace credentials in a URL shown as a requirement's comes_from.
+
+    Requirements and constraints files are shown as "-r <source> (line N)" or
+    "-c <source> (line N)"; pylock sources are shown as the source itself.
+    redact_auth_from_url() only recognizes a value that is entirely a URL.
+    """
+    for prefix in ("-r ", "-c "):
+        if comes_from.startswith(prefix):
+            source = comes_from[len(prefix) :]
+            path, sep, line_info = source.partition(" (line ")
+            if sep:
+                return f"{prefix}{redact_auth_from_url(path)} (line {line_info}"
+            return f"{prefix}{redact_auth_from_url(source)}"
+    return redact_auth_from_url(comes_from)
+
+
 @dataclass(frozen=True)
 class HiddenText:
     secret: str

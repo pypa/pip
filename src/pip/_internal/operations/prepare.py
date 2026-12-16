@@ -54,6 +54,7 @@ from pip._internal.utils.misc import (
     display_path,
     hash_file,
     hide_url,
+    redact_auth_from_comes_from,
     redact_auth_from_requirement,
 )
 from pip._internal.utils.packaging import get_requirement
@@ -405,7 +406,7 @@ class RequirementPreparer:
         # would already be included if we used req directly)
         if req.req and req.comes_from:
             if isinstance(req.comes_from, str):
-                comes_from: str | None = req.comes_from
+                comes_from: str | None = redact_auth_from_comes_from(req.comes_from)
             else:
                 comes_from = req.comes_from.from_path()
             if comes_from:

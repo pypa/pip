@@ -42,6 +42,7 @@ from pip._internal.utils.misc import (
     normalize_path,
     normalize_version_info,
     parse_netloc,
+    redact_auth_from_comes_from,
     redact_auth_from_requirement,
     redact_auth_from_url,
     redact_netloc,
@@ -784,6 +785,38 @@ def test_redact_auth_from_url(auth_url: str, expected_url: str) -> None:
 )
 def test_redact_auth_from_requirement(req: str, expected: str) -> None:
     assert redact_auth_from_requirement(Requirement(req)) == expected
+
+
+@pytest.mark.parametrize(
+    "comes_from, expected",
+    [
+        ("pkg", "pkg"),
+        ("-r requirements.txt (line 1)", "-r requirements.txt (line 1)"),
+        ("-c /tmp/constraints.txt (line 12)", "-c /tmp/constraints.txt (line 12)"),
+        (
+            "-r https://user:password@example.com/reqs.txt (line 1)",
+            "-r https://user:****@example.com/reqs.txt (line 1)",
+        ),
+        (
+            "-c https://user:password@example.com/constraints.txt (line 4)",
+            "-c https://user:****@example.com/constraints.txt (line 4)",
+        ),
+        (
+            "https://user:password@example.com/pylock.toml",
+            "https://user:****@example.com/pylock.toml",
+        ),
+        (
+            "https://user:****@example.com/pylock.toml",
+            "https://user:****@example.com/pylock.toml",
+        ),
+        (
+            "https://token@example.com/pylock.toml",
+            "https://****@example.com/pylock.toml",
+        ),
+    ],
+)
+def test_redact_auth_from_comes_from(comes_from: str, expected: str) -> None:
+    assert redact_auth_from_comes_from(comes_from) == expected
 
 
 class TestHiddenText:

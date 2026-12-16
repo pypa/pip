@@ -667,6 +667,40 @@ class TestInstallRequirement:
         req = install_req_from_line("simple==0.1")
         assert str(req) == "simple==0.1"
 
+    def test_from_path_redacts_url_credentials(self) -> None:
+        parent = install_req_from_line(
+            "parent @ https://user:s3cret@example.com/parent-1.0-py3-none-any.whl"
+        )
+        assert parent.from_path() == (
+            "parent @ https://user:****@example.com/parent-1.0-py3-none-any.whl"
+        )
+        child = install_req_from_line("child", comes_from=parent)
+        assert child.from_path() == (
+            "child->parent @ https://user:****@example.com/parent-1.0-py3-none-any.whl"
+        )
+
+    def test_from_path_redacts_string_comes_from_url_credentials(self) -> None:
+        parent = install_req_from_line(
+            "parent",
+            comes_from="-r https://user:s3cret@example.com/reqs.txt (line 1)",
+        )
+        expected_parent = "parent->-r https://user:****@example.com/reqs.txt (line 1)"
+        assert parent.from_path() == expected_parent
+        assert str(parent) == (
+            "parent (from -r https://user:****@example.com/reqs.txt (line 1))"
+        )
+        child = install_req_from_line("child", comes_from=parent)
+        assert child.from_path() == f"child->{expected_parent}"
+        pylock = install_req_from_line(
+            "pylocked", comes_from="https://user:s3cret@example.com/pylock.toml"
+        )
+        assert str(pylock) == (
+            "pylocked (from https://user:****@example.com/pylock.toml)"
+        )
+        assert pylock.from_path() == (
+            "pylocked->https://user:****@example.com/pylock.toml"
+        )
+
     def test_repr(self) -> None:
         req = install_req_from_line("simple==0.1")
         assert repr(req) == ("<InstallRequirement object: simple==0.1 editable=False>")

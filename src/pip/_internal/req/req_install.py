@@ -45,6 +45,7 @@ from pip._internal.utils.misc import (
     display_path,
     hide_url,
     is_installable_dir,
+    redact_auth_from_comes_from,
     redact_auth_from_requirement,
     redact_auth_from_url,
 )
@@ -211,7 +212,7 @@ class InstallRequirement:
             s += f" in {location}"
         if self.comes_from:
             if isinstance(self.comes_from, str):
-                comes_from: str | None = self.comes_from
+                comes_from: str | None = redact_auth_from_comes_from(self.comes_from)
             else:
                 comes_from = self.comes_from.from_path()
             if comes_from:
@@ -339,11 +340,11 @@ class InstallRequirement:
         """Format a nice indicator to show where this "comes from" """
         if self.req is None:
             return None
-        s = str(self.req)
+        s = redact_auth_from_requirement(self.req)
         if self.comes_from:
             comes_from: str | None
             if isinstance(self.comes_from, str):
-                comes_from = self.comes_from
+                comes_from = redact_auth_from_comes_from(self.comes_from)
             else:
                 comes_from = self.comes_from.from_path()
             if comes_from:
@@ -833,7 +834,7 @@ class InstallRequirement:
             self.req.name,
             self.local_file_path,
             scheme=scheme,
-            req_description=str(self.req),
+            req_description=redact_auth_from_requirement(self.req),
             pycompile=pycompile,
             warn_script_location=warn_script_location,
             direct_url=self.download_info if self.is_direct else None,
