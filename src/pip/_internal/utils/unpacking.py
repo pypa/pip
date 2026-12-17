@@ -41,6 +41,17 @@ try:
 except ImportError:
     logger.debug("lzma module is not available")
 
+# Python versions whose ``tarfile.data_filter`` raises
+# ``LinkOutsideDestinationError`` on valid archives
+# (https://github.com/python/cpython/issues/107845).
+_VERSIONS_WITH_BUGGY_DATA_FILTER = frozenset(
+    {
+        (3, 9, 17),
+        (3, 10, 12),
+        (3, 11, 4),
+    }
+)
+
 
 def current_umask() -> int:
     """Get the current umask which involves having to set it temporarily."""
@@ -96,6 +107,33 @@ def is_within_directory(
     return abs_target == abs_directory or abs_target.startswith(
         os.path.join(abs_directory, "")
     )
+
+
+def _check_link_within_location(
+    member: tarfile.TarInfo, location: str, filename: str
+) -> None:
+    """Raise an error if a link member points outside ``location``.
+
+    ``tarfile.tar_filter`` does not validate link targets, unlike
+    ``tarfile.data_filter``. This restores that check when pip falls back to
+    ``tar_filter`` on Python versions whose ``data_filter`` incorrectly
+    rejects valid archives.
+    """
+    if member.islnk():
+        # Hard link targets are relative to the root of the archive.
+        target = os.path.join(location, member.linkname)
+    elif member.issym():
+        # Symbolic link targets are relative to the link's directory.
+        link_dir = os.path.dirname(os.path.join(location, member.name))
+        target = os.path.join(link_dir, member.linkname)
+    else:
+        return
+    if not is_within_directory(location, target, resolve_symlinks=True):
+        message = (
+            "The tar file ({}) has a file ({}) trying to install "
+            "outside target directory ({})"
+        )
+        raise InstallationError(message.format(filename, member.name, target))
 
 
 def _get_default_mode_plus_executable() -> int:
@@ -220,17 +258,17 @@ def untar_file(filename: str, location: str) -> None:
                     try:
                         member = data_filter(member, location)
                     except tarfile.LinkOutsideDestinationError:
-                        if sys.version_info[:3] in {
-                            (3, 9, 17),
-                            (3, 10, 12),
-                            (3, 11, 4),
-                        }:
+                        if sys.version_info[:3] in _VERSIONS_WITH_BUGGY_DATA_FILTER:
                             # The tarfile filter in specific Python versions
                             # raises LinkOutsideDestinationError on valid input
                             # (https://github.com/python/cpython/issues/107845)
                             # Ignore the error there, but do use the
                             # more lax `tar_filter`
                             member = tarfile.tar_filter(member, location)
+                            # `tar_filter` does not check link targets, so
+                            # restore the check `data_filter` would have made:
+                            # links must stay inside the destination.
+                            _check_link_within_location(member, location, filename)
                         else:
                             raise
                 except tarfile.TarError as exc:
