@@ -1,0 +1,1 @@
+Raise a clear error for a wheel with a malformed script entry point.
