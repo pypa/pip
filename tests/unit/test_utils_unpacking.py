@@ -17,6 +17,7 @@ from _pytest.monkeypatch import MonkeyPatch
 
 from pip._internal.exceptions import InstallationError
 from pip._internal.utils.unpacking import (
+    _check_link_within_location,
     _get_default_mode_plus_executable,
     is_within_directory,
     unpack_file,
@@ -25,6 +26,11 @@ from pip._internal.utils.unpacking import (
 )
 
 from tests.lib import TestData
+
+requires_data_filter = pytest.mark.skipif(
+    not hasattr(tarfile, "data_filter"),
+    reason="requires tarfile.data_filter (PEP 706)",
+)
 
 
 class TestUnpackArchives:
@@ -493,6 +499,7 @@ class TestUnpackArchives:
 
         assert not os.path.exists(outside_path)
 
+    @requires_data_filter
     def test_unpack_tar_hardlink_escape_buggy_data_filter_fallback(
         self, monkeypatch: MonkeyPatch
     ) -> None:
@@ -525,6 +532,7 @@ class TestUnpackArchives:
         with open(victim_path, "rb") as f:
             assert f.read() == b"victim"
 
+    @requires_data_filter
     def test_unpack_tar_symlink_escape_buggy_data_filter_fallback(
         self, monkeypatch: MonkeyPatch
     ) -> None:
@@ -545,6 +553,7 @@ class TestUnpackArchives:
 
         assert not os.path.lexists(os.path.join(extract_path, "escape_link"))
 
+    @requires_data_filter
     def test_unpack_tar_links_buggy_data_filter_fallback(
         self, monkeypatch: MonkeyPatch
     ) -> None:
@@ -585,6 +594,35 @@ class TestUnpackArchives:
         for name in ("regular_file.txt", "hardlink.txt", "symlink.txt"):
             with open(os.path.join(extract_path, name), "rb") as f:
                 assert f.read() == content
+
+
+def test_check_link_within_location(tmp_path: Path) -> None:
+    location = str(tmp_path / "extract")
+    os.makedirs(location)
+
+    # Hard link targets are relative to the root of the archive.
+    member = tarfile.TarInfo("pkg/h")
+    member.type = tarfile.LNKTYPE
+    member.linkname = "sub/file.txt"
+    _check_link_within_location(member, location, "archive.tar")
+
+    member.linkname = "../victim.txt"
+    with pytest.raises(InstallationError):
+        _check_link_within_location(member, location, "archive.tar")
+
+    # Symbolic link targets are relative to the link's directory.
+    member = tarfile.TarInfo("pkg/link")
+    member.type = tarfile.SYMTYPE
+    member.linkname = "../file.txt"
+    _check_link_within_location(member, location, "archive.tar")
+
+    member.linkname = "../../file.txt"
+    with pytest.raises(InstallationError):
+        _check_link_within_location(member, location, "archive.tar")
+
+    # Regular files are not links and need no check.
+    member = tarfile.TarInfo("pkg/file.txt")
+    _check_link_within_location(member, location, "archive.tar")
 
 
 def test_unpack_tar_unicode(tmpdir: Path) -> None:
