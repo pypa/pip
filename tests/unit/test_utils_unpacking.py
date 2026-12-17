@@ -493,6 +493,99 @@ class TestUnpackArchives:
 
         assert not os.path.exists(outside_path)
 
+    def test_unpack_tar_hardlink_escape_buggy_data_filter_fallback(
+        self, monkeypatch: MonkeyPatch
+    ) -> None:
+        """Reject a hard link escaping via the buggy data_filter fallback."""
+        # Pretend to be a Python version whose data_filter wrongly rejects
+        # valid links, so pip uses the more lax tar_filter.
+        monkeypatch.setattr(sys, "version_info", (3, 10, 12, "final", 0))
+
+        tar_filepath = os.path.join(self.tempdir, "hardlink_escape.tar")
+        extract_path = os.path.join(self.tempdir, "extract_path")
+        victim_path = os.path.join(self.tempdir, "victim.txt")
+        with open(victim_path, "wb") as f:
+            f.write(b"victim")
+
+        with tarfile.open(tar_filepath, "w") as tar:
+            info = tarfile.TarInfo("pkg/h")
+            info.type = tarfile.LNKTYPE
+            # Hard link targets are relative to the archive root.
+            info.linkname = "../victim.txt"
+            tar.addfile(info)
+
+            data = io.BytesIO(b"attacker content")
+            info = tarfile.TarInfo("pkg/h")
+            info.size = len(data.getbuffer())
+            tar.addfile(info, fileobj=data)
+
+        with pytest.raises(InstallationError):
+            untar_file(tar_filepath, extract_path)
+
+        with open(victim_path, "rb") as f:
+            assert f.read() == b"victim"
+
+    def test_unpack_tar_symlink_escape_buggy_data_filter_fallback(
+        self, monkeypatch: MonkeyPatch
+    ) -> None:
+        """Reject a symlink escaping via the buggy data_filter fallback."""
+        monkeypatch.setattr(sys, "version_info", (3, 10, 12, "final", 0))
+
+        tar_filepath = os.path.join(self.tempdir, "symlink_escape.tar")
+        extract_path = os.path.join(self.tempdir, "extract_path")
+
+        with tarfile.open(tar_filepath, "w") as tar:
+            info = tarfile.TarInfo("escape_link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = ".."
+            tar.addfile(info)
+
+        with pytest.raises(InstallationError):
+            untar_file(tar_filepath, extract_path)
+
+        assert not os.path.lexists(os.path.join(extract_path, "escape_link"))
+
+    def test_unpack_tar_links_buggy_data_filter_fallback(
+        self, monkeypatch: MonkeyPatch
+    ) -> None:
+        """Valid links still extract when the buggy data_filter fallback is used."""
+        monkeypatch.setattr(sys, "version_info", (3, 10, 12, "final", 0))
+
+        # Simulate the CPython bug: data_filter raises on valid links.
+        real_data_filter = tarfile.data_filter
+
+        def buggy_data_filter(member: tarfile.TarInfo, path: str) -> tarfile.TarInfo:
+            if member.islnk() or member.issym():
+                raise tarfile.LinkOutsideDestinationError(member, path)
+            return real_data_filter(member, path)
+
+        monkeypatch.setattr(tarfile, "data_filter", buggy_data_filter)
+
+        tar_filepath = os.path.join(self.tempdir, "valid_links.tar")
+        extract_path = os.path.join(self.tempdir, "extract_path")
+        content = b"file content"
+
+        with tarfile.open(tar_filepath, "w") as tar:
+            info = tarfile.TarInfo("regular_file.txt")
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+
+            info = tarfile.TarInfo("hardlink.txt")
+            info.type = tarfile.LNKTYPE
+            info.linkname = "regular_file.txt"
+            tar.addfile(info)
+
+            info = tarfile.TarInfo("symlink.txt")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "regular_file.txt"
+            tar.addfile(info)
+
+        untar_file(tar_filepath, extract_path)
+
+        for name in ("regular_file.txt", "hardlink.txt", "symlink.txt"):
+            with open(os.path.join(extract_path, name), "rb") as f:
+                assert f.read() == content
+
 
 def test_unpack_tar_unicode(tmpdir: Path) -> None:
     test_tar = tmpdir / "test.tar"

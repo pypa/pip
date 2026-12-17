@@ -1,0 +1,1 @@
+Fix a path traversal when extracting tar archives on Python 3.9.17, 3.10.12 and 3.11.4: hard links and symbolic links could escape the extraction directory when pip falls back to ``tarfile.tar_filter``.
