@@ -28,6 +28,7 @@ from pip._internal.utils.misc import (
     ask,
     ask_input,
     ask_password,
+    redact_auth_from_url,
     remove_auth_from_url,
     split_auth_netloc_from_url,
 )
@@ -545,6 +546,12 @@ class MultiDomainBasicAuth(AuthBase):
         _ = resp.content
         resp.raw.release_conn()
 
+        # Strip any credentials embedded in the request URL (such as from a
+        # cross-origin redirect Location header) so they are only sent in the
+        # Authorization header, matching __call__.
+        if resp.request.url is not None:
+            resp.request.url = remove_auth_from_url(resp.request.url)
+
         # Add our new username and password to the request
         req = HTTPBasicAuth(username or "", password or "")(resp.request)
         req.register_hook("response", self.warn_on_401)
@@ -566,7 +573,11 @@ class MultiDomainBasicAuth(AuthBase):
         if resp.status_code == 401:
             logger.warning(
                 "401 Error, Credentials not correct for %s",
-                resp.request.url,
+                (
+                    redact_auth_from_url(resp.request.url)
+                    if resp.request.url is not None
+                    else None
+                ),
             )
 
     def save_credentials(self, resp: Response, **kwargs: Any) -> None:
