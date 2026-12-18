@@ -596,6 +596,108 @@ def test_parse_links_json() -> None:
     assert metadata_link._hashes == {"sha512": "aabdd41"}
 
 
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_parse_links__file_link_on_remote_page_is_skipped(scheme: str) -> None:
+    """A file: link on an http(s) page must not be followed.
+
+    This mirrors the redirect handling in PipSession, which refuses to
+    follow a redirect from an http(s) URL to a non-http(s) location.
+    """
+    html = (
+        "<!DOCTYPE html><html><body>"
+        '<a href="file:///opt/data/pkg-1.0.tar.gz">pkg-1.0.tar.gz</a>'
+        '<a href="https://example.com/files/pkg-1.0.tar.gz">pkg-1.0.tar.gz</a>'
+        "</body></html>"
+    )
+    page = IndexContent(
+        html.encode("utf-8"),
+        "text/html",
+        encoding=None,
+        # parse_links() is cached by url, so we inject a random uuid to ensure
+        # the page content isn't cached.
+        url=f"{scheme}://example.com/simple-{uuid.uuid4()}/",
+    )
+    links = list(parse_links(page))
+    assert [link.url for link in links] == [
+        "https://example.com/files/pkg-1.0.tar.gz"
+    ]
+
+
+def test_parse_links__file_base_on_remote_page_is_skipped() -> None:
+    """A relative link resolved through a file: base URL is also skipped."""
+    html = (
+        "<!DOCTYPE html><html><head>"
+        '<base href="file:///opt/data/">'
+        "</head><body>"
+        '<a href="pkg-1.0.tar.gz">pkg-1.0.tar.gz</a>'
+        "</body></html>"
+    )
+    page = IndexContent(
+        html.encode("utf-8"),
+        "text/html",
+        encoding=None,
+        url=f"https://example.com/simple-{uuid.uuid4()}/",
+    )
+    assert list(parse_links(page)) == []
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_parse_links_json__file_link_on_remote_page_is_skipped(
+    scheme: str,
+) -> None:
+    json_bytes = json.dumps(
+        {
+            "meta": {"api-version": "1.0"},
+            "name": "holygrail",
+            "files": [
+                {
+                    "filename": "holygrail-1.0.tar.gz",
+                    "url": "file:///opt/data/holygrail-1.0.tar.gz",
+                    "hashes": {},
+                },
+                {
+                    "filename": "holygrail-1.0.tar.gz",
+                    "url": "https://example.com/files/holygrail-1.0.tar.gz",
+                    "hashes": {},
+                },
+            ],
+        }
+    ).encode("utf8")
+    page = IndexContent(
+        json_bytes,
+        "application/vnd.pypi.simple.v1+json",
+        encoding=None,
+        url=f"{scheme}://example.com/simple-{uuid.uuid4()}/",
+    )
+    links = list(parse_links(page))
+    assert [link.url for link in links] == [
+        "https://example.com/files/holygrail-1.0.tar.gz"
+    ]
+
+
+def test_parse_links__file_link_on_local_page_is_kept() -> None:
+    """file: links on a local page are a supported use case (e.g. a
+    local index or --find-links page) and must be kept."""
+    html = (
+        "<!DOCTYPE html><html><body>"
+        '<a href="file:///opt/data/pkg-1.0.tar.gz">pkg-1.0.tar.gz</a>'
+        '<a href="pkg-2.0.tar.gz">pkg-2.0.tar.gz</a>'
+        "</body></html>"
+    )
+    page_url = f"file:///opt/data/simple-{uuid.uuid4()}/index.html"
+    page = IndexContent(
+        html.encode("utf-8"),
+        "text/html",
+        encoding=None,
+        url=page_url,
+    )
+    links = list(parse_links(page))
+    assert [link.url for link in links] == [
+        "file:///opt/data/pkg-1.0.tar.gz",
+        page_url.replace("index.html", "pkg-2.0.tar.gz"),
+    ]
+
+
 @pytest.mark.parametrize(
     "anchor_html, expected",
     [
