@@ -113,6 +113,7 @@ class TestSiteConfigDirs:
     def test_site_config_dirs_osx(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("XDG_DATA_DIRS", raising=False)
         monkeypatch.setenv("HOME", "/home/test")
+        monkeypatch.setattr(sys, "base_prefix", "/usr/local")
 
         assert appdirs.site_config_dirs("pip") == [
             "/Library/Application Support/pip",
