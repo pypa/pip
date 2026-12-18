@@ -217,6 +217,27 @@ def with_cached_index_content(fn: ParseLinks) -> ParseLinks:
     return wrapper_wrapper
 
 
+def _is_link_from_page_allowed(link: Link, page_url: str) -> bool:
+    """Check whether a link found on an index page may be followed.
+
+    A page served over http(s) must not be able to point pip at files on
+    the local machine, so ``file:`` links are only followed when they
+    appear on a local page. This mirrors the redirect handling in
+    ``PipSession.get_redirect_target()``, which refuses to follow a
+    redirect from an http(s) URL to a non-http(s) location.
+    """
+    page_scheme = urllib.parse.urlsplit(page_url).scheme.lower()
+    if page_scheme in ("http", "https") and link.scheme == "file":
+        # Note: str(link) already includes the page it comes from.
+        logger.warning(
+            "Not following link %s: a link to a file: location is not "
+            "allowed on an http(s) page.",
+            link,
+        )
+        return False
+    return True
+
+
 @with_cached_index_content
 def parse_links(page: IndexContent) -> Iterable[Link]:
     """
@@ -230,6 +251,8 @@ def parse_links(page: IndexContent) -> Iterable[Link]:
             link = Link.from_json(file, page.url)
             if link is None:
                 continue
+            if not _is_link_from_page_allowed(link, page.url):
+                continue
             yield link
         return
 
@@ -242,6 +265,8 @@ def parse_links(page: IndexContent) -> Iterable[Link]:
     for anchor in parser.anchors:
         link = Link.from_element(anchor, page_url=url, base_url=base_url)
         if link is None:
+            continue
+        if not _is_link_from_page_allowed(link, url):
             continue
         yield link
 
