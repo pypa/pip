@@ -55,12 +55,7 @@ def _pylock_package_from_install_requirement(
             )
         elif download_info.dir_info:
             package_directory = PackageDirectory(
-                path=(
-                    Path(url_to_path(download_info.url))
-                    .resolve()
-                    .relative_to(base_dir)
-                    .as_posix()
-                ),
+                path=Path(os.path.relpath(Path(url_to_path(download_info.url)).resolve(), base_dir)).as_posix(),
                 editable=(
                     download_info.dir_info.editable
                     if download_info.dir_info.editable
