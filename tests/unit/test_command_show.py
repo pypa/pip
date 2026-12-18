@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import email.parser
 import logging
 
 import pytest
@@ -52,3 +53,17 @@ def test_print_results_license_for_metadata_version(
     messages = [record.getMessage() for record in caplog.records]
     assert expected in messages
     assert unexpected not in messages
+
+
+def test_print_results_multiline_value_stays_one_header(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    info = _package_info("")._replace(license="Line one\nLine two")
+
+    assert print_results([info], list_files=False, verbose=False)
+
+    output = "\n".join(record.getMessage() for record in caplog.records)
+    headers = email.parser.HeaderParser().parsestr(output)
+    assert headers["License"].split() == ["Line", "one", "Line", "two"]
+    assert headers["Location"] == "/loc"

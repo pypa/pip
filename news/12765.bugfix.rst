@@ -1,0 +1,2 @@
+Keep multi-line metadata values, such as ``License``, as a single header in
+``pip show`` output by indenting their continuation lines.
