@@ -122,6 +122,57 @@ def test_lock_local_directory(
     ]
 
 
+def test_lock_local_directory_outside_lock_file_directory(
+    script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
+) -> None:
+    """The locked directory can be a sibling or parent of the lock file's
+    directory, so its path needs ``..``."""
+    project_path = tmp_path / "pkga"
+    project_path.mkdir()
+    project_path.joinpath("pyproject.toml").write_text(textwrap.dedent("""\
+            [project]
+            name = "pkga"
+            version = "1.0"
+            """))
+    common_args = [
+        "lock",
+        "--quiet",
+        "--no-build-isolation",  # to use the pre-installed setuptools
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+    ]
+
+    # The project is a sibling of the current directory.
+    other_path = tmp_path / "other"
+    other_path.mkdir()
+    result = script.pip(
+        *common_args,
+        "../pkga",
+        "--output=-",
+        cwd=other_path,
+        expect_stderr=True,  # for the experimental warning
+    )
+    pylock = tomllib.loads(result.stdout)
+    assert pylock["packages"] == [
+        {"name": "pkga", "directory": {"path": "../pkga"}},
+    ]
+
+    # The lock file is written to a subdirectory of the project.
+    project_path.joinpath("locks").mkdir()
+    script.pip(
+        *common_args,
+        ".",
+        "--output=locks/pylock.toml",
+        cwd=project_path,
+        expect_stderr=True,  # for the experimental warning
+    )
+    pylock = tomllib.loads(project_path.joinpath("locks", "pylock.toml").read_text())
+    assert pylock["packages"] == [
+        {"name": "pkga", "directory": {"path": ".."}},
+    ]
+
+
 def test_lock_local_editable_with_dep(
     script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
 ) -> None:

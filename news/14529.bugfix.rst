@@ -1,0 +1,1 @@
+Fix ``pip lock`` crashing when a local directory is not inside the directory of the lock file, for example ``pip lock ../other-project``.

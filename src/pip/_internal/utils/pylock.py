@@ -30,6 +30,18 @@ if TYPE_CHECKING:
     from pip._internal.req.req_install import InstallRequirement
 
 
+def _relative_posix_path(path: Path, base_dir: Path) -> str:
+    """Return path relative to base_dir, using ``..`` if needed.
+
+    Fall back to the absolute path if no relative path exists, for instance
+    when the two are on different drives on Windows.
+    """
+    try:
+        return Path(os.path.relpath(path, base_dir)).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
 def _pylock_package_from_install_requirement(
     ireq: InstallRequirement, base_dir: Path
 ) -> Package:
@@ -55,11 +67,8 @@ def _pylock_package_from_install_requirement(
             )
         elif download_info.dir_info:
             package_directory = PackageDirectory(
-                path=(
-                    Path(url_to_path(download_info.url))
-                    .resolve()
-                    .relative_to(base_dir)
-                    .as_posix()
+                path=_relative_posix_path(
+                    Path(url_to_path(download_info.url)).resolve(), base_dir
                 ),
                 editable=(
                     download_info.dir_info.editable
