@@ -12,17 +12,23 @@ from pip._vendor.requests import Response
 
 from pip._internal.exceptions import (
     HashMismatch,
+    InstallationError,
     MetadataInvalid,
     SidecarMetadataInconsistent,
+    VcsHashUnsupported,
 )
 from pip._internal.metadata import BaseDistribution, get_metadata_distribution
 from pip._internal.models.link import Link
 from pip._internal.network.download import Downloader
 from pip._internal.network.session import PipSession
 from pip._internal.operations.prepare import (
+    RequirementPreparer,
     _check_sidecar_matches_wheel,
+    _immutable_vcs_rev,
+    _verify_immutable_vcs_checkout,
     unpack_url,
 )
+from pip._internal.req.constructors import install_req_from_line
 from pip._internal.utils.hashes import Hashes
 
 from tests.lib import TestData
@@ -288,3 +294,90 @@ class TestCheckSidecarMatchesWheel:
         wheel = _make_distribution(_metadata())
         with pytest.raises(MetadataInvalid):
             _check_sidecar_matches_wheel(self._req(), sidecar, wheel)
+
+
+class TestImmutableVcsRevInHashCheckingMode:
+    """A full commit hash satisfies --require-hashes for VCS requirements."""
+
+    FULL = "0123456789abcdef0123456789abcdef01234567"
+    FULL_SHA256 = "0123456789abcdef" * 4
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            f"git+https://example.com/repo.git@{FULL}",
+            f"git+https://example.com/repo.git@{FULL.upper()}",
+            f"git+https://example.com/repo.git@{FULL_SHA256}",
+            f"hg+https://example.com/repo@{FULL}",
+        ],
+    )
+    def test_full_commit_hash_is_immutable(self, url: str) -> None:
+        assert _immutable_vcs_rev(Link(url))
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "git+https://example.com/repo.git",
+            "git+https://example.com/repo.git@main",
+            "git+https://example.com/repo.git@v1.0",
+            "git+https://example.com/repo.git@0123456",
+            "git+https://example.com/repo.git@" + "g" * 40,
+            "git+https://example.com/repo.git@" + "a" * 39,
+            "git+https://example.com/repo.git@" + "a" * 41,
+            f"svn+https://example.com/repo@{FULL}",
+            f"https://example.com/repo@{FULL}",
+        ],
+    )
+    def test_moving_or_unknown_rev_is_not_immutable(self, url: str) -> None:
+        assert _immutable_vcs_rev(Link(url)) is None
+
+    def _preparer(self) -> RequirementPreparer:
+        preparer = object.__new__(RequirementPreparer)
+        preparer.require_hashes = True
+        return preparer
+
+    def test_full_commit_hash_needs_no_hash_option(self) -> None:
+        req = install_req_from_line(
+            f"pkg @ git+https://example.com/repo.git@{self.FULL}"
+        )
+        assert not self._preparer()._get_linked_req_hashes(req)
+
+    @pytest.mark.parametrize("rev", ["main", "v1.0", "0123456"])
+    def test_moving_rev_still_rejected(self, rev: str) -> None:
+        req = install_req_from_line(f"pkg @ git+https://example.com/repo.git@{rev}")
+        with pytest.raises(VcsHashUnsupported):
+            self._preparer()._get_linked_req_hashes(req)
+
+    def test_hash_option_for_vcs_still_rejected(self) -> None:
+        # pip cannot verify a --hash against a repository, even a pinned one.
+        req = install_req_from_line(
+            f"pkg @ git+https://example.com/repo.git@{self.FULL}",
+            constraint=False,
+        )
+        req.hash_options = {"sha256": ["0" * 64]}
+        with pytest.raises(VcsHashUnsupported):
+            self._preparer()._get_linked_req_hashes(req)
+
+
+    def test_checkout_matching_pin_is_accepted(self) -> None:
+        # Including an uppercase pin: commit IDs compare case-insensitively.
+        link = Link(f"git+https://example.com/repo.git@{self.FULL.upper()}")
+        _verify_immutable_vcs_checkout(link, "unused", actual_rev=self.FULL)
+
+    def test_hex_named_branch_checkout_is_rejected(self) -> None:
+        # A branch named exactly like a full hash resolves to its current
+        # commit, which is not the pinned one: fail closed.
+        link = Link(f"git+https://example.com/repo.git@{self.FULL}")
+        other = "f" * 40
+        with pytest.raises(InstallationError, match="pinned to commit"):
+            _verify_immutable_vcs_checkout(link, "unused", actual_rev=other)
+
+    def test_64_hex_name_in_sha1_repo_is_rejected(self) -> None:
+        link = Link(f"git+https://example.com/repo.git@{self.FULL_SHA256}")
+        with pytest.raises(InstallationError, match="pinned to commit"):
+            _verify_immutable_vcs_checkout(link, "unused", actual_rev=self.FULL)
+
+    def test_mercurial_checkout_mismatch_is_rejected(self) -> None:
+        link = Link(f"hg+https://example.com/repo@{self.FULL}")
+        with pytest.raises(InstallationError, match="pinned to commit"):
+            _verify_immutable_vcs_checkout(link, "unused", actual_rev="e" * 40)

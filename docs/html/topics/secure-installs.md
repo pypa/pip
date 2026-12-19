@@ -41,6 +41,14 @@ FooProject == 1.2 \
 
 - Requirements must be pinned (either to a URL, filesystem path or using `==`).
 
+  A Git or Mercurial requirement pinned to a full commit hash is the one
+  exception to the hash requirement: the commit hash already pins the exact
+  tree that will be checked out, so no `--hash` is needed for that line.
+  Branch names, tag names and abbreviated commit hashes can move or become
+  ambiguous, so they are still rejected in this mode. After checkout, pip
+  also verifies that the checked-out commit is exactly the pinned hash, so
+  a branch or tag named like a commit hash cannot be followed instead.
+
   This prevents a surprising hash mismatch upon the release of a new version that matches the requirement specifier.
 
 ### Forcing Hash-checking mode

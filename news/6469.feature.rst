@@ -1,0 +1,1 @@
+Allow hash-checking mode to accept Git and Mercurial requirements pinned to a full commit hash without a ``--hash`` option, since the commit hash already pins the exact tree that will be checked out.
