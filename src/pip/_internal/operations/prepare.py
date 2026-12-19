@@ -70,19 +70,54 @@ logger = getLogger(__name__)
 _FULL_COMMIT_HASH = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z", re.IGNORECASE)
 
 
-def _is_immutable_vcs_rev(link: Link) -> bool:
-    """Return whether a VCS link pins an immutable full commit hash.
+def _immutable_vcs_rev(link: Link) -> str | None:
+    """Return the pinned full commit hash of a VCS link, if any.
 
     Only Git and Mercurial revisions are recognised: both name a commit
     by its full hash (40 hex digits, or 64 for SHA-256 repositories).
-    Anything shorter, and every branch or tag name, can resolve to a
-    different tree later and does not count.
+    Anything shorter, and every ordinary branch or tag name, can resolve
+    to a different tree later and does not count.
+
+    This is only a lexical check. A branch or tag can be named exactly
+    like a full commit hash, so callers must also verify the checkout
+    with _verify_immutable_vcs_checkout() before trusting the pin.
     """
     backend = vcs.get_backend_for_scheme(link.scheme)
     if backend is None or backend.name not in ("git", "hg"):
-        return False
+        return None
     _, rev_options = backend.get_url_rev_options(hide_url(link.url))
-    return bool(rev_options.rev and _FULL_COMMIT_HASH.match(rev_options.rev))
+    if rev_options.rev and _FULL_COMMIT_HASH.match(rev_options.rev):
+        return rev_options.rev
+    return None
+
+
+def _verify_immutable_vcs_checkout(
+    link: Link, location: str, actual_rev: str | None = None
+) -> None:
+    """Fail closed unless the checkout is exactly the pinned commit.
+
+    Git resolves a revision that names a remote branch or tag before
+    treating it as a commit, so a branch named like a 40- or 64-hex
+    string would otherwise be followed to whatever commit it currently
+    points at, bypassing hash-checking mode. Comparing the checked-out
+    commit against the requested revision closes that hole for Git and
+    Mercurial alike, and also rejects a 64-hex name in a SHA-1
+    repository, where it can never be a real commit ID.
+    """
+    rev = _immutable_vcs_rev(link)
+    if rev is None:
+        return
+    if actual_rev is None:
+        backend = vcs.get_backend_for_scheme(link.scheme)
+        assert backend is not None
+        actual_rev = backend.get_requirement_revision(location)
+    if actual_rev.lower() != rev.lower():
+        raise InstallationError(
+            f"Hash-checking mode: {link} is pinned to commit {rev}, but "
+            f"the checkout is at {actual_rev}. A branch or tag named "
+            "like a commit hash may have been followed instead; "
+            "refusing to install a different tree than the one pinned."
+        )
 
 
 def _get_prepared_distribution(
@@ -475,7 +510,7 @@ class RequirementPreparer:
         # report less-useful error messages for unhashable
         # requirements, complaining that there's no hash provided.
         if req.link.is_vcs:
-            if not req.has_hash_options and _is_immutable_vcs_rev(req.link):
+            if not req.has_hash_options and _immutable_vcs_rev(req.link):
                 # A full commit hash pins the exact tree that will be
                 # checked out, so it satisfies hash-checking mode without
                 # a --hash option, which pip has no way to verify for a
@@ -762,6 +797,12 @@ class RequirementPreparer:
             if hashes:
                 hashes.check_against_path(file_path)
             local_file = File(file_path, content_type=None)
+
+        if self.require_hashes and link.is_vcs:
+            # The lexical full-hash check in _get_linked_req_hashes() is
+            # not enough on its own: verify the tree actually checked
+            # out is the pinned commit (see the helper for why).
+            _verify_immutable_vcs_checkout(link, req.source_dir)
 
         # If download_info is set, we got it from the wheel cache.
         if req.download_info is None:
