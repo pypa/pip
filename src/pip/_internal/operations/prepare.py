@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import re
 import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -65,6 +66,23 @@ if TYPE_CHECKING:
     from pip._internal.cli.progress_bars import BarType
 
 logger = getLogger(__name__)
+
+_FULL_COMMIT_HASH = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z", re.IGNORECASE)
+
+
+def _is_immutable_vcs_rev(link: Link) -> bool:
+    """Return whether a VCS link pins an immutable full commit hash.
+
+    Only Git and Mercurial revisions are recognised: both name a commit
+    by its full hash (40 hex digits, or 64 for SHA-256 repositories).
+    Anything shorter, and every branch or tag name, can resolve to a
+    different tree later and does not count.
+    """
+    backend = vcs.get_backend_for_scheme(link.scheme)
+    if backend is None or backend.name not in ("git", "hg"):
+        return False
+    _, rev_options = backend.get_url_rev_options(hide_url(link.url))
+    return bool(rev_options.rev and _FULL_COMMIT_HASH.match(rev_options.rev))
 
 
 def _get_prepared_distribution(
@@ -457,6 +475,13 @@ class RequirementPreparer:
         # report less-useful error messages for unhashable
         # requirements, complaining that there's no hash provided.
         if req.link.is_vcs:
+            if not req.has_hash_options and _is_immutable_vcs_rev(req.link):
+                # A full commit hash pins the exact tree that will be
+                # checked out, so it satisfies hash-checking mode without
+                # a --hash option, which pip has no way to verify for a
+                # repository. Branch, tag and short-hash revisions can
+                # move, so they remain unsupported below.
+                return Hashes()
             raise VcsHashUnsupported()
         if req.link.is_existing_dir():
             raise DirectoryUrlHashUnsupported()
