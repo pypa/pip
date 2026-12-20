@@ -1,0 +1,1 @@
+Support locking local directory requirements outside the lockfile's directory (such as sibling ``../`` directories or writing the lockfile to a subdirectory with ``-o subdir/pylock.toml``).
