@@ -1,0 +1,5 @@
+Scope index credential matching by scheme: credentials configured for an
+``https`` index are no longer offered to plain ``http`` requests for the
+same host (for example after an https-to-http downgrade redirect followed
+by a 401 challenge), and cached credentials learned over https are not
+replayed over http.
