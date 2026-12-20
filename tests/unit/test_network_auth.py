@@ -826,3 +826,43 @@ def test_https_index_credentials_not_offered_over_http() -> None:
         "http://example.com/simple/pkg/"
     )
     assert (username, password) == (None, None)
+
+
+def test_https_index_keyring_credentials_not_offered_over_http() -> None:
+    """Keyring credentials for an https index must not leak over http.
+
+    Keyring entries are stored by bare netloc; the keyring fallback in
+    ``_get_new_credentials`` must apply the same scheme rule as the
+    in-memory cache.
+    """
+    from unittest import mock
+
+    import pip._internal.network.auth as auth_mod
+
+    class FakeKeyring:
+        has_keyring = True
+
+        def get_auth_info(self, url: str, username: str | None) -> tuple[str, str] | None:
+            return ("user", "pass") if url == "example.com" else None
+
+        def save_auth_info(self, *args: object) -> None:
+            pass
+
+    auth = MultiDomainBasicAuth(
+        index_urls=["https://example.com/simple/"],
+        prompting=False,
+        keyring_provider="manual",
+    )
+    with mock.patch.object(auth_mod, "get_keyring_provider", lambda p: FakeKeyring()):
+        # https request: keyring credentials are offered.
+        assert auth._get_new_credentials(
+            "https://example.com/simple/pkg/",
+            allow_netrc=False,
+            allow_keyring=True,
+        ) == ("user", "pass")
+        # http request for the same host: they must not be.
+        assert auth._get_new_credentials(
+            "http://example.com/simple/pkg/",
+            allow_netrc=False,
+            allow_keyring=True,
+        ) == (None, None)
