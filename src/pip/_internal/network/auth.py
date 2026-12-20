@@ -441,8 +441,7 @@ class MultiDomainBasicAuth(AuthBase):
         # plain http for the same netloc.
         scheme = urllib.parse.urlsplit(original_url).scheme
         cache_scheme_ok = not (
-            scheme != "https"
-            and self._password_schemes.get(netloc) == "https"
+            scheme != "https" and self._password_schemes.get(netloc) == "https"
         )
 
         # If credentials not found, use any stored credentials for this netloc.
