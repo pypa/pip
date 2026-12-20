@@ -842,7 +842,9 @@ def test_https_index_keyring_credentials_not_offered_over_http() -> None:
     class FakeKeyring:
         has_keyring = True
 
-        def get_auth_info(self, url: str, username: str | None) -> tuple[str, str] | None:
+        def get_auth_info(
+            self, url: str, username: str | None
+        ) -> tuple[str, str] | None:
             return ("user", "pass") if url == "example.com" else None
 
         def save_auth_info(self, *args: object) -> None:

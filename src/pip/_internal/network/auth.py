@@ -412,13 +412,10 @@ class MultiDomainBasicAuth(AuthBase):
         request_scheme = urllib.parse.urlsplit(original_url).scheme
         https_index_for_netloc = any(
             urllib.parse.urlsplit(remove_auth_from_url(index)).netloc == netloc
-            and urllib.parse.urlsplit(remove_auth_from_url(index)).scheme
-            == "https"
+            and urllib.parse.urlsplit(remove_auth_from_url(index)).scheme == "https"
             for index in self.index_urls or []
         )
-        if allow_keyring and not (
-            request_scheme != "https" and https_index_for_netloc
-        ):
+        if allow_keyring and not (request_scheme != "https" and https_index_for_netloc):
             # The index url is more specific than the netloc, so try it first
             # fmt: off
             kr_auth = (
