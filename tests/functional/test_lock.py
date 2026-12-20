@@ -122,6 +122,89 @@ def test_lock_local_directory(
     ]
 
 
+def test_lock_local_sibling_and_subdir_output(
+    script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
+) -> None:
+    sibling_path = tmp_path / "sibling-pkg"
+    sibling_path.mkdir()
+    sibling_path.joinpath("pyproject.toml").write_text(textwrap.dedent("""\
+            [project]
+            name = "sibling-pkg"
+            version = "1.0"
+            """))
+
+    app_path = tmp_path / "app"
+    app_path.mkdir()
+    app_path.joinpath("pyproject.toml").write_text(textwrap.dedent("""\
+            [project]
+            name = "app"
+            version = "1.0"
+            """))
+    (app_path / "locks").mkdir()
+
+    res_sibling = script.pip(
+        "lock",
+        "../sibling-pkg",
+        "--quiet",
+        "--output=-",
+        "--no-build-isolation",
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+        cwd=app_path,
+        expect_stderr=True,
+    )
+    assert tomllib.loads(res_sibling.stdout)["packages"] == [
+        {
+            "name": "sibling-pkg",
+            "directory": {"path": "../sibling-pkg"},
+        },
+    ]
+
+    res_editable = script.pip(
+        "lock",
+        "-e",
+        "../sibling-pkg",
+        "--quiet",
+        "--output=-",
+        "--no-build-isolation",
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+        cwd=app_path,
+        expect_stderr=True,
+    )
+    assert tomllib.loads(res_editable.stdout)["packages"] == [
+        {
+            "name": "sibling-pkg",
+            "directory": {"editable": True, "path": "../sibling-pkg"},
+        },
+    ]
+
+    script.pip(
+        "lock",
+        ".",
+        "--quiet",
+        "-o",
+        "locks/pylock.toml",
+        "--no-build-isolation",
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+        cwd=app_path,
+        expect_stderr=True,
+    )
+    pylock_subdir = tomllib.loads(
+        (app_path / "locks" / "pylock.toml").read_text(encoding="utf-8")
+    )
+    assert pylock_subdir["packages"] == [
+        {
+            "name": "app",
+            "directory": {"path": ".."},
+        },
+    ]
+
+
 def test_lock_local_editable_with_dep(
     script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
 ) -> None:

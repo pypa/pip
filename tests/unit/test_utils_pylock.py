@@ -255,3 +255,54 @@ def test_package_wheel_requirement_url(
     assert package_wheel_requirement_url(
         pylock_path_or_url, package_wheel
     ) == _adapt_full_path_url(expected)
+
+
+def test_pylock_package_from_install_requirement_directory_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from pip._internal.models.direct_url import DirInfo
+    from pip._internal.utils.pylock import _pylock_package_from_install_requirement
+
+    app_dir = tmp_path / "app"
+    sibling_dir = tmp_path / "sibling-pkg"
+    nested_dir = app_dir / "locks"
+    for d in (app_dir, sibling_dir, nested_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    def make_ireq(target: Path, *, editable: bool = False) -> SimpleNamespace:
+        return SimpleNamespace(
+            is_direct=True,
+            get_dist=lambda: SimpleNamespace(
+                version="1.0.0", canonical_name="sibling-pkg"
+            ),
+            download_info=SimpleNamespace(
+                url=path_to_url(str(target)),
+                vcs_info=None,
+                dir_info=DirInfo(editable=editable),
+                archive_info=None,
+                subdirectory=None,
+            ),
+        )
+
+    pkg_sibling = _pylock_package_from_install_requirement(
+        make_ireq(sibling_dir), app_dir
+    )
+    assert pkg_sibling.directory == PackageDirectory(path="../sibling-pkg")
+
+    pkg_parent = _pylock_package_from_install_requirement(
+        make_ireq(app_dir, editable=True), nested_dir
+    )
+    assert pkg_parent.directory == PackageDirectory(path="..", editable=True)
+
+    def raise_cross_drive(*_args: object, **_kwargs: object) -> str:
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr("pip._internal.utils.pylock.os.path.relpath", raise_cross_drive)
+    pkg_cross_drive = _pylock_package_from_install_requirement(
+        make_ireq(sibling_dir), app_dir
+    )
+    assert pkg_cross_drive.directory == PackageDirectory(
+        path=sibling_dir.resolve().as_posix()
+    )
