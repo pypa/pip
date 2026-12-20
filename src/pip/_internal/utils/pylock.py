@@ -54,13 +54,15 @@ def _pylock_package_from_install_requirement(
                 subdirectory=download_info.subdirectory,
             )
         elif download_info.dir_info:
+            target_path = Path(url_to_path(download_info.url)).resolve()
+            try:
+                dir_path = Path(os.path.relpath(target_path, base_dir)).as_posix()
+            except ValueError:
+                # Windows raises ValueError when target_path and base_dir are on
+                # different drives; fall back to the resolved absolute POSIX path.
+                dir_path = target_path.as_posix()
             package_directory = PackageDirectory(
-                path=(
-                    Path(url_to_path(download_info.url))
-                    .resolve()
-                    .relative_to(base_dir)
-                    .as_posix()
-                ),
+                path=dir_path,
                 editable=(
                     download_info.dir_info.editable
                     if download_info.dir_info.editable
