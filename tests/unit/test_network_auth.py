@@ -798,3 +798,31 @@ def test_handle_401_extracts_credentials_embedded_in_url(
     scheme, _, encoded = sent_headers["Authorization"].partition(" ")
     assert scheme == "Basic"
     assert base64.b64decode(encoded).decode() == "user:pass"
+
+
+def test_https_index_credentials_not_offered_over_http() -> None:
+    """Credentials from an https index must not be sent over plain http.
+
+    Regression test: ``_get_index_url`` matched index URLs by netloc
+    only, so after an https -> http downgrade redirect the 401 handler
+    re-added the https index credentials to the http request, undoing
+    the Authorization stripping that requests performs on downgrade.
+    """
+    auth = MultiDomainBasicAuth(
+        index_urls=["https://user:pass@example.com/simple/"],
+        prompting=False,
+        keyring_provider="disabled",
+    )
+
+    # The https index credentials apply to https requests...
+    _, username, password = auth._get_url_and_credentials(
+        "https://example.com/simple/pkg/"
+    )
+    assert (username, password) == ("user", "pass")
+
+    # ...but never to a plain http request for the same host, whether
+    # reached directly or through the credential cache.
+    _, username, password = auth._get_url_and_credentials(
+        "http://example.com/simple/pkg/"
+    )
+    assert (username, password) == (None, None)
