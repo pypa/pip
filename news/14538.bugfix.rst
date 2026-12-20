@@ -1,0 +1,1 @@
+Enforce directory boundaries in normalized path prefix checks (``is_local()``, ``UninstallPathSet._permitted()``, ``BaseDistribution.in_usersite``, and ``BaseDistribution.in_site_packages``) so sibling directories sharing a textual prefix are not treated as inside the target environment or site directory.

@@ -8,6 +8,7 @@ import pytest
 
 from pip._vendor.packaging.utils import NormalizedName, canonicalize_name
 
+import pip._internal.metadata.base as metadata_base
 from pip._internal.metadata import (
     BaseDistribution,
     get_directory_distribution,
@@ -173,3 +174,50 @@ def test_iter_all_distributions_warns_on_incomplete_removal(
         "Ignoring incompletely removed distribution ~eftover-1.0.dist-info ("
     )
     assert "previous incomplete installation, and can be deleted" in message
+
+
+def _make_installed_dist(location: Path, name: str = "pkg") -> BaseDistribution:
+    info = location / f"{name}-1.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"
+    )
+    dist = get_environment([os.fspath(location)]).get_distribution(name)
+    assert dist is not None
+    return dist
+
+
+def test_in_usersite_respects_directory_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_dir = tmp_path / "site-packages"
+    nested_dir = user_dir / "nested"
+    sibling_dir = tmp_path / "site-packages-other"
+
+    dist_in_root = _make_installed_dist(user_dir)
+    dist_in_nested = _make_installed_dist(nested_dir)
+    dist_in_sibling = _make_installed_dist(sibling_dir)
+
+    monkeypatch.setattr(metadata_base, "user_site", os.fspath(user_dir))
+
+    assert dist_in_root.in_usersite is True
+    assert dist_in_nested.in_usersite is True
+    assert dist_in_sibling.in_usersite is False
+
+
+def test_in_site_packages_respects_directory_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site_dir = tmp_path / "site-packages"
+    nested_dir = site_dir / "nested"
+    sibling_dir = tmp_path / "site-packages-other"
+
+    dist_in_root = _make_installed_dist(site_dir)
+    dist_in_nested = _make_installed_dist(nested_dir)
+    dist_in_sibling = _make_installed_dist(sibling_dir)
+
+    monkeypatch.setattr(metadata_base, "site_packages", os.fspath(site_dir))
+
+    assert dist_in_root.in_site_packages is True
+    assert dist_in_nested.in_site_packages is True
+    assert dist_in_sibling.in_site_packages is False

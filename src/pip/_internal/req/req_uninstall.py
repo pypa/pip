@@ -382,7 +382,8 @@ class UninstallPathSet:
         # aka is_local, but caching normalized sys.prefix
         if not running_under_virtualenv():
             return True
-        return path.startswith(self._normalize_path_cached(sys.prefix))
+        prefix = self._normalize_path_cached(sys.prefix)
+        return path == prefix or path.startswith(os.path.join(prefix, ""))
 
     def add(self, path: str) -> None:
         head, tail = os.path.split(path)

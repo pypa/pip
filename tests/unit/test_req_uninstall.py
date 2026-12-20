@@ -379,6 +379,39 @@ class TestUninstallPathSet:
         ups.add(path2)
         assert ups._paths == {path1}
 
+    def test_permitted_rejects_sibling_with_matching_prefix(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        venv = tmp_path / "venv"
+        sibling = tmp_path / "venv_other"
+        venv.mkdir()
+        sibling.mkdir()
+
+        inside_file = venv / "inside.txt"
+        sibling_file = sibling / "outside.txt"
+        sibling_pth = sibling / "outside.pth"
+        inside_file.write_text("ok")
+        sibling_file.write_text("keep")
+        sibling_pth.write_text("keep\n")
+
+        monkeypatch.setattr(
+            pip._internal.req.req_uninstall, "running_under_virtualenv", lambda: True
+        )
+        monkeypatch.setattr(sys, "prefix", str(venv))
+
+        ups = UninstallPathSet(dist=Mock())
+        ups.add(str(inside_file))
+        ups.add(str(sibling_file))
+        ups.add_pth(str(sibling_pth), "keep")
+
+        expected_inside = os.path.normcase(os.path.realpath(str(inside_file)))
+        expected_sibling = os.path.normcase(os.path.realpath(str(sibling_file)))
+        expected_pth = os.path.normcase(os.path.realpath(str(sibling_pth)))
+
+        assert ups._paths == {expected_inside}
+        assert ups._pth == {}
+        assert ups._refuse == {expected_sibling, expected_pth}
+
 
 @pytest.mark.parametrize(
     "original, remaining",

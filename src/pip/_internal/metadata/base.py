@@ -5,6 +5,7 @@ import email.message
 import functools
 import json
 import logging
+import os
 import pathlib
 import re
 import zipfile
@@ -347,15 +348,19 @@ class BaseDistribution(Protocol):
 
     @property
     def in_usersite(self) -> bool:
-        if self.installed_location is None or user_site is None:
+        location = self.installed_location
+        if location is None or user_site is None:
             return False
-        return self.installed_location.startswith(normalize_path(user_site))
+        prefix = normalize_path(user_site)
+        return location == prefix or location.startswith(os.path.join(prefix, ""))
 
     @property
     def in_site_packages(self) -> bool:
-        if self.installed_location is None or site_packages is None:
+        location = self.installed_location
+        if location is None or site_packages is None:
             return False
-        return self.installed_location.startswith(normalize_path(site_packages))
+        prefix = normalize_path(site_packages)
+        return location == prefix or location.startswith(os.path.join(prefix, ""))
 
     def is_file(self, path: InfoPath) -> bool:
         """Check whether an entry in the info directory is a file."""

@@ -39,6 +39,7 @@ from pip._internal.utils.misc import (
     hide_url,
     hide_value,
     is_console_interactive,
+    is_local,
     normalize_path,
     normalize_version_info,
     parse_netloc,
@@ -1024,3 +1025,39 @@ def test_format_size(size: int, expected: str) -> None:
 )
 def test_tabulate(rows: list[tuple[str]], table: list[str], sizes: list[int]) -> None:
     assert tabulate(rows) == (table, sizes)
+
+
+class TestIsLocal:
+    def test_respects_directory_boundary_in_virtualenv(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        venv = tmp_path / "venv"
+        sibling = tmp_path / "venv_other"
+        venv.mkdir()
+        sibling.mkdir()
+
+        monkeypatch.setattr(
+            "pip._internal.utils.misc.running_under_virtualenv", lambda: True
+        )
+        monkeypatch.setattr(sys, "prefix", str(venv))
+
+        assert is_local(normalize_path(str(venv))) is True
+        assert is_local(normalize_path(str(venv / "lib" / "pkg.py"))) is True
+        assert is_local(normalize_path(str(sibling))) is False
+        assert is_local(normalize_path(str(sibling / "lib" / "pkg.py"))) is False
+        assert is_local(normalize_path(str(tmp_path / "other"))) is False
+
+    def test_always_true_outside_virtualenv(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        venv = tmp_path / "venv"
+        sibling = tmp_path / "venv_other"
+        venv.mkdir()
+        sibling.mkdir()
+
+        monkeypatch.setattr(
+            "pip._internal.utils.misc.running_under_virtualenv", lambda: False
+        )
+        monkeypatch.setattr(sys, "prefix", str(venv))
+
+        assert is_local(normalize_path(str(sibling / "lib" / "pkg.py"))) is True

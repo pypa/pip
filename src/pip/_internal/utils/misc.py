@@ -408,7 +408,8 @@ def is_local(path: str) -> bool:
     """
     if not running_under_virtualenv():
         return True
-    return path.startswith(normalize_path(sys.prefix))
+    prefix = normalize_path(sys.prefix)
+    return path == prefix or path.startswith(os.path.join(prefix, ""))
 
 
 def write_output(msg: Any, *args: Any) -> None:
