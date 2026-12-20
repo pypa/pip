@@ -855,7 +855,9 @@ def test_https_index_keyring_credentials_not_offered_over_http() -> None:
         prompting=False,
         keyring_provider="manual",
     )
-    with mock.patch.object(auth_mod, "get_keyring_provider", lambda p: FakeKeyring()):
+    with mock.patch.object(
+        auth_mod, "get_keyring_provider", return_value=FakeKeyring()
+    ):
         # https request: keyring credentials are offered.
         assert auth._get_new_credentials(
             "https://example.com/simple/pkg/",
