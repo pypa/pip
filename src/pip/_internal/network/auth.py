@@ -250,6 +250,9 @@ class MultiDomainBasicAuth(AuthBase):
         self.index_urls = index_urls
         self.keyring_provider = keyring_provider
         self.passwords: dict[str, AuthInfo] = {}
+        # Scheme each cached credential was learned over, so https
+        # credentials are never replayed over plain http.
+        self._password_schemes: dict[str, str] = {}
         # When the user is prompted to enter credentials and keyring is
         # available, we will offer to save them. If the user accepts,
         # this value is set to the credentials they entered. After the
@@ -330,6 +333,14 @@ class MultiDomainBasicAuth(AuthBase):
                 return index
 
             if parsed_url.netloc != parsed_index.netloc:
+                continue
+
+            # Credentials configured for an https index must never be
+            # offered to a plain http request: requests strips the
+            # Authorization header on scheme downgrade, and re-adding
+            # the index credentials here (e.g. from the 401 handler)
+            # would send them over an insecure channel.
+            if parsed_index.scheme == "https" and parsed_url.scheme != "https":
                 continue
 
             candidate = urllib.parse.urlsplit(index)
@@ -426,11 +437,23 @@ class MultiDomainBasicAuth(AuthBase):
         # Try to get credentials from original url
         username, password = self._get_new_credentials(original_url)
 
+        # Credentials learned over https must not be replayed over
+        # plain http for the same netloc.
+        scheme = urllib.parse.urlsplit(original_url).scheme
+        cache_scheme_ok = not (
+            scheme != "https"
+            and self._password_schemes.get(netloc) == "https"
+        )
+
         # If credentials not found, use any stored credentials for this netloc.
         # Do this if either the username or the password is missing.
         # This accounts for the situation in which the user has specified
         # the username in the index url, but the password comes from keyring.
-        if (username is None or password is None) and netloc in self.passwords:
+        if (
+            (username is None or password is None)
+            and cache_scheme_ok
+            and netloc in self.passwords
+        ):
             un, pw = self.passwords[netloc]
             # It is possible that the cached credentials are for a different username,
             # in which case the cache should be ignored.
@@ -447,6 +470,7 @@ class MultiDomainBasicAuth(AuthBase):
 
             # Store any acquired credentials.
             self.passwords[netloc] = (username, password)
+            self._password_schemes[netloc] = scheme
 
         assert (
             # Credentials were found
@@ -529,6 +553,7 @@ class MultiDomainBasicAuth(AuthBase):
         self._credentials_to_save = None
         if username is not None and password is not None:
             self.passwords[parsed.netloc] = (username, password)
+            self._password_schemes[parsed.netloc] = parsed.scheme
 
             # Prompt to save the password to keyring
             if save and self._should_save_password_to_keyring():
