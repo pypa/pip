@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from pip._vendor.packaging.pylock import (
 from pip._internal.exceptions import InstallationError
 from pip._internal.utils.pylock import (
     _package_dist_url,
+    _relative_posix_path,
     package_archive_requirement_url,
     package_directory_requirement_url,
     package_sdist_requirement_url,
@@ -195,6 +197,11 @@ def test_package_archive_requirement_url(
             PackageDirectory(path="dir", subdirectory="subdir"),
             "file:///path/to/dir/subdir/",
         ),
+        (
+            "/path/to/locks/pylock.toml",
+            PackageDirectory(path="../../sibling-pkg"),
+            "file:///path/sibling-pkg/",
+        ),
     ],
 )
 def test_package_directory_requirement_url(
@@ -255,3 +262,38 @@ def test_package_wheel_requirement_url(
     assert package_wheel_requirement_url(
         pylock_path_or_url, package_wheel
     ) == _adapt_full_path_url(expected)
+
+
+@pytest.mark.parametrize(
+    "target_rel,base_rel,expected",
+    [
+        ("app", "app", "."),
+        ("app/sub/pkg", "app", "sub/pkg"),
+        ("sibling-pkg", "app", "../sibling-pkg"),
+        ("app", "app/locks", ".."),
+        ("sibling-pkg", "app/locks", "../../sibling-pkg"),
+    ],
+)
+def test_relative_posix_path(
+    tmp_path: Path, target_rel: str, base_rel: str, expected: str
+) -> None:
+    target = tmp_path / target_rel
+    base = tmp_path / base_rel
+    target.mkdir(parents=True, exist_ok=True)
+    base.mkdir(parents=True, exist_ok=True)
+    assert _relative_posix_path(target, base) == expected
+
+
+def test_relative_posix_path_different_mounts_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "pkg"
+    base = tmp_path / "app"
+    target.mkdir()
+    base.mkdir()
+
+    def raise_value_error(path: os.PathLike[str], start: os.PathLike[str]) -> str:
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(os.path, "relpath", raise_value_error)
+    assert _relative_posix_path(target, base) == target.resolve().as_posix()

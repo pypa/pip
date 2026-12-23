@@ -1,0 +1,1 @@
+Fix ``pip lock`` crashing with ``ValueError`` when locking a local directory outside the output lockfile's directory (such as ``../sibling-pkg`` or ``-o subdir/pylock.toml .``).

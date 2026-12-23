@@ -300,3 +300,111 @@ def test_lock_only_deps(
     pylock = tomllib.loads(result.stdout)
     assert len(pylock["packages"]) == 1
     assert pylock["packages"][0]["name"] == "simple"
+
+
+@pytest.mark.parametrize("editable", [False, True])
+def test_lock_local_sibling_directory(
+    script: PipTestEnvironment,
+    shared_data: TestData,
+    tmp_path: Path,
+    editable: bool,
+) -> None:
+    sibling_path = tmp_path / "sibling-pkg"
+    sibling_path.mkdir()
+    sibling_path.joinpath("pyproject.toml").write_text(
+        textwrap.dedent("""\
+            [project]
+            name = "sibling-pkg"
+            version = "1.0"
+            """)
+    )
+    app_path = tmp_path / "app"
+    app_path.mkdir()
+
+    lock_args = ["-e", "../sibling-pkg"] if editable else ["../sibling-pkg"]
+    script.pip(
+        "lock",
+        *lock_args,
+        "--quiet",
+        "--output",
+        "pylock.toml",
+        "--no-build-isolation",  # to use the pre-installed setuptools
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+        cwd=app_path,
+        expect_stderr=True,  # for the experimental warning
+    )
+    pylock = tomllib.loads(app_path.joinpath("pylock.toml").read_text(encoding="utf-8"))
+    expected_dir: dict[str, Any] = {"path": "../sibling-pkg"}
+    if editable:
+        expected_dir["editable"] = True
+    assert pylock["packages"] == [
+        {
+            "name": "sibling-pkg",
+            "directory": expected_dir,
+        },
+    ]
+
+    # Verify the generated relative path installs cleanly via pip install -r.
+    script.pip(
+        "install",
+        "--no-build-isolation",
+        "--no-index",
+        "--dry-run",
+        "-r",
+        "pylock.toml",
+        cwd=app_path,
+        allow_stderr_warning=True,
+    )
+
+
+def test_lock_local_directory_output_in_subdir(
+    script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
+) -> None:
+    app_path = tmp_path / "app"
+    app_path.mkdir()
+    app_path.joinpath("pyproject.toml").write_text(
+        textwrap.dedent("""\
+            [project]
+            name = "my-app"
+            version = "1.0"
+            """)
+    )
+    locks_dir = app_path / "locks"
+    locks_dir.mkdir()
+
+    script.pip(
+        "lock",
+        ".",
+        "--quiet",
+        "--output",
+        "locks/pylock.toml",
+        "--no-build-isolation",  # to use the pre-installed setuptools
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+        cwd=app_path,
+        expect_stderr=True,  # for the experimental warning
+    )
+    pylock = tomllib.loads(
+        locks_dir.joinpath("pylock.toml").read_text(encoding="utf-8")
+    )
+    assert pylock["packages"] == [
+        {
+            "name": "my-app",
+            "directory": {"path": ".."},
+        },
+    ]
+
+    # Verify the generated parent-relative path installs cleanly via pip install -r.
+    script.pip(
+        "install",
+        "--no-build-isolation",
+        "--no-index",
+        "--dry-run",
+        "-r",
+        "locks/pylock.toml",
+        cwd=app_path,
+        allow_stderr_warning=True,
+    )

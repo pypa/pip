@@ -30,10 +30,19 @@ if TYPE_CHECKING:
     from pip._internal.req.req_install import InstallRequirement
 
 
+def _relative_posix_path(path: Path, base_dir: Path) -> str:
+    resolved_path = path.resolve()
+    resolved_base = base_dir.resolve()
+    try:
+        return Path(os.path.relpath(resolved_path, resolved_base)).as_posix()
+    except ValueError:
+        # On Windows, relpath raises ValueError across different drives/mounts.
+        return resolved_path.as_posix()
+
+
 def _pylock_package_from_install_requirement(
     ireq: InstallRequirement, base_dir: Path
 ) -> Package:
-    base_dir = base_dir.resolve()
     dist = ireq.get_dist()
     download_info = ireq.download_info
     assert download_info
@@ -55,11 +64,8 @@ def _pylock_package_from_install_requirement(
             )
         elif download_info.dir_info:
             package_directory = PackageDirectory(
-                path=(
-                    Path(url_to_path(download_info.url))
-                    .resolve()
-                    .relative_to(base_dir)
-                    .as_posix()
+                path=_relative_posix_path(
+                    Path(url_to_path(download_info.url)), base_dir
                 ),
                 editable=(
                     download_info.dir_info.editable
