@@ -96,22 +96,22 @@ sha256 = "6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1"
 
 [[packages]]
 name = "idna"
-version = "3.21"
+version = "3.22"
 requires-python = ">=3.10"
 index = "https://pypi.org/simple/"
 
 [[packages.wheels]]
-name = "idna-3.21-py3-none-any.whl"
-upload-time = 2026-12-04T01:41:55.252470+00:00
-url = "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl"
-size = 69750
+name = "idna-3.22-py3-none-any.whl"
+upload-time = 2026-12-10T23:00:31.536272+00:00
+url = "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl"
+size = 70668
 
 [packages.wheels.hashes]
-sha256 = "387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"
+sha256 = "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4"
 
 [[packages]]
 name = "markdown-it-py"
-version = "4.3.0"
+version = "4.4.0"
 requires-python = ">=3.10"
 dependencies = [
     { name = "mdurl" },
@@ -119,13 +119,13 @@ dependencies = [
 index = "https://pypi.org/simple/"
 
 [[packages.wheels]]
-name = "markdown_it_py-4.3.0-py3-none-any.whl"
-upload-time = 2026-11-10T16:18:28.975379+00:00
-url = "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl"
-size = 96951
+name = "markdown_it_py-4.4.0-py3-none-any.whl"
+upload-time = 2026-12-16T14:30:17.970676+00:00
+url = "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl"
+size = 100181
 
 [packages.wheels.hashes]
-sha256 = "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa"
+sha256 = "54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad"
 
 [[packages]]
 name = "mdurl"
@@ -159,18 +159,18 @@ sha256 = "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9"
 
 [[packages]]
 name = "pyyaml"
-version = "6.0.4"
+version = "6.0.5"
 requires-python = ">=3.10"
 index = "https://pypi.org/simple/"
 
 [[packages.wheels]]
-name = "pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
-upload-time = 2026-11-20T23:34:55.213108+00:00
-url = "https://files.pythonhosted.org/packages/9d/3e/c1c307b6c03e4ea7d86f166f14920ead07aecc35e88d873814d12aa2da66/pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
-size = 828016
+name = "pyyaml-6.0.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+upload-time = 2026-12-15T00:31:32.585993+00:00
+url = "https://files.pythonhosted.org/packages/02/96/cfa22457b87f4b6a549489b26e63c541e578086e8feb5e0c7e459aa64c56/pyyaml-6.0.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+size = 828790
 
 [packages.wheels.hashes]
-sha256 = "622aa875fa6533f25fedcffe23079357d65a690d462200afed5d8e9d0e01ebee"
+sha256 = "de71486f7196b2a0300b1df9688baefd98f4795ef18d9b67d0b284a62bec6fae"
 
 [[packages]]
 name = "rich"
@@ -207,8 +207,8 @@ size = 45571
 sha256 = "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
 
 [tool.nab]
-nab-version = "0.0.33"
-created-at = 2026-12-13T01:40:07.939712+00:00
+nab-version = "0.0.35"
+created-at = 2026-12-23T18:46:51.328510+00:00
 command-line = [
     "nab",
     "lock",
@@ -216,8 +216,6 @@ command-line = [
     "tools/update-rtd-redirects.py",
     "--output",
     "tools/pylock.update-rtd-redirects.toml",
-    "--lock-policy",
-    "resolve",
     "--upgrade",
 ]
 input-path = "tools/update-rtd-redirects.py"
@@ -226,6 +224,6 @@ python-specifier = ">=3.11"
 
 [tool.nab.validation]
 version = 1
-all-inputs-sha256 = "47558c141a84d16fd6a89582be1e288e1f9eea9bea794c69d0bdf96ccff02aeb"
-selection-inputs-sha256 = "331f0a778472bf9f475645248c959491aab3f2673ff5c425bfc1f1b717cea1fb"
-contents-sha256 = "287bf4cd423c342ba33335135a6f4346b4c6df7cdbbc135f441d2d7588af9e56"
+all-inputs-sha256 = "d9e68ea03c6731d7d291cb4396b3eeb764ac5aabe375e5a9ef939645826bcd3d"
+selection-inputs-sha256 = "9d9cf5e8dc9bd995da70f6e3a60593f61e5a5bf5b6ee8efed5e934f9761eb3df"
+contents-sha256 = "a6b536c31089f6a463be8e5c65b4aeb2485abd5f4bcb19925c4f0dedab990991"
