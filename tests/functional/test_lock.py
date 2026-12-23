@@ -311,13 +311,11 @@ def test_lock_local_sibling_directory(
 ) -> None:
     sibling_path = tmp_path / "sibling-pkg"
     sibling_path.mkdir()
-    sibling_path.joinpath("pyproject.toml").write_text(
-        textwrap.dedent("""\
+    sibling_path.joinpath("pyproject.toml").write_text(textwrap.dedent("""\
             [project]
             name = "sibling-pkg"
             version = "1.0"
-            """)
-    )
+            """))
     app_path = tmp_path / "app"
     app_path.mkdir()
 
@@ -364,13 +362,11 @@ def test_lock_local_directory_output_in_subdir(
 ) -> None:
     app_path = tmp_path / "app"
     app_path.mkdir()
-    app_path.joinpath("pyproject.toml").write_text(
-        textwrap.dedent("""\
+    app_path.joinpath("pyproject.toml").write_text(textwrap.dedent("""\
             [project]
             name = "my-app"
             version = "1.0"
-            """)
-    )
+            """))
     locks_dir = app_path / "locks"
     locks_dir.mkdir()
 
