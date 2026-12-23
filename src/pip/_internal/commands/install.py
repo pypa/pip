@@ -813,6 +813,20 @@ class InstallCommand(RequirementCommand):
 
                 target_item_dir = os.path.join(target_dir, item)
 
+                # Bytecode for all top-level modules is written to the same
+                # __pycache__ directory. Merge the new entries instead of
+                # skipping the whole directory when it already exists.
+                if (
+                    item == "__pycache__"
+                    and os.path.isdir(os.path.join(lib_dir, item))
+                    and os.path.isdir(target_item_dir)
+                    and not os.path.islink(target_item_dir)
+                ):
+                    self._merge_pycache(
+                        os.path.join(lib_dir, item), target_item_dir, upgrade
+                    )
+                    continue
+
                 # Keep dangling links subject to the same replacement policy.
                 if os.path.lexists(target_item_dir):
                     if not upgrade:
@@ -839,6 +853,29 @@ class InstallCommand(RequirementCommand):
                         os.remove(target_item_dir)
 
                 shutil.move(os.path.join(lib_dir, item), target_item_dir)
+
+    @staticmethod
+    def _merge_pycache(src_dir: str, dest_dir: str, upgrade: bool) -> None:
+        """Move bytecode files into an existing shared ``__pycache__``."""
+        ensure_dir(dest_dir)
+        for name in os.listdir(src_dir):
+            src_path = os.path.join(src_dir, name)
+            dest_path = os.path.join(dest_dir, name)
+            if os.path.lexists(dest_path):
+                if not upgrade:
+                    logger.warning(
+                        "Target directory %s already exists. Specify "
+                        "--upgrade to force replacement.",
+                        dest_path,
+                    )
+                    continue
+
+                if os.path.islink(dest_path) or not os.path.isdir(dest_path):
+                    os.remove(dest_path)
+                else:
+                    shutil.rmtree(dest_path)
+
+            shutil.move(src_path, dest_path)
 
     def _determine_conflicts(
         self, to_install: list[InstallRequirement]

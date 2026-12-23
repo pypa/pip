@@ -1,0 +1,2 @@
+Merge bytecode from packages installed later with ``--target`` into an
+existing ``__pycache__`` directory instead of skipping it.

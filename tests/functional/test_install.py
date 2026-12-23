@@ -1507,6 +1507,31 @@ def test_install_package_with_target(script: PipTestEnvironment) -> None:
     result.did_update(singlemodule_py)
 
 
+def test_install_package_with_target_merges_pycache(
+    script: PipTestEnvironment,
+) -> None:
+    """Bytecode from packages installed later is added to the shared cache."""
+    target_dir = script.scratch_path / "target"
+    wheels = [
+        make_wheel(
+            name, "1.0", extra_files={f"{name}.py": f"{name} = 1\n"}
+        ).save_to_dir(script.scratch_path)
+        for name in ("modone", "modtwo")
+    ]
+
+    for wheel in wheels:
+        script.pip_install_local("-t", target_dir, wheel)
+
+    pycache = target_dir / "__pycache__"
+    assert list(pycache.glob("modone.*.pyc"))
+    assert list(pycache.glob("modtwo.*.pyc"))
+
+    # Reinstalling with --upgrade replaces only the matching bytecode file.
+    script.pip_install_local("--upgrade", "-t", target_dir, wheels[0])
+    assert list(pycache.glob("modone.*.pyc"))
+    assert list(pycache.glob("modtwo.*.pyc"))
+
+
 @pytest.mark.parametrize(
     "existing_directory, data_directory, package, data",
     [
