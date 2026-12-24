@@ -52,3 +52,21 @@ def test_print_results_license_for_metadata_version(
     messages = [record.getMessage() for record in caplog.records]
     assert expected in messages
     assert unexpected not in messages
+
+
+
+def test_print_results_folds_multiline_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import dataclasses
+
+    caplog.set_level(logging.INFO)
+    info = dataclasses.replace(
+        _package_info(""),
+        summary="first line\nsecond line",
+        author="Jane Doe\nJohn Doe",
+    )
+    assert print_results([info], list_files=False, verbose=False)
+    messages = [record.getMessage() for record in caplog.records]
+    assert "Summary: first line\n second line" in messages
+    assert "Author: Jane Doe\n John Doe" in messages
