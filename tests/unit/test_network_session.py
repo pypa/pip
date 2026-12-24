@@ -27,6 +27,7 @@ from pip._internal.commands import create_command
 from pip._internal.exceptions import (
     ConnectionFailedError,
     ConnectionTimeoutError,
+    ContentDecodingFailed,
     DiagnosticPipError,
     ProxyConnectionError,
     SSLMissingError,
@@ -677,6 +678,38 @@ class TestConnectionErrors:
             "Failed to connect to example.com while fetching "
             "https://example.com/final"
         )
+
+    def test_corrupted_gzip_response(
+        self, monkeypatch: pytest.MonkeyPatch, session: PipSession
+    ) -> None:
+        """Corrupted gzip bodies give a clean diagnostic, not a traceback (#9653)."""
+        url = "https://user:password@example.com/simple/"
+
+        def request(
+            self: requests.Session,
+            method: str,
+            url: str,
+            *args: object,
+            **kwargs: object,
+        ) -> None:
+            raise requests.exceptions.ContentDecodingError(
+                "Received response with content-encoding: gzip, "
+                "but failed to decode it."
+            )
+
+        monkeypatch.setattr(requests.Session, "request", request)
+
+        with pytest.raises(ContentDecodingFailed) as e:
+            session.get(url)
+
+        message, context = render_diagnostic_error(e.value)
+        assert message == (
+            "Failed to decode the response while fetching "
+            "https://user:****@example.com/simple/"
+        )
+        assert "password" not in message
+        assert "gzip" in context
+        assert "corrupted" in e.value.hint_stmt
 
     @pytest.mark.network
     def test_broken_proxy(self, session: PipSession) -> None:

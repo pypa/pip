@@ -1,0 +1,1 @@
+Report a clean diagnostic error instead of an unhandled traceback when a response with ``Content-Encoding: gzip`` cannot be decoded.

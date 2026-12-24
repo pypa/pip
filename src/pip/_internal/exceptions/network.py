@@ -157,6 +157,24 @@ class ProxyConnectionError(DiagnosticPipError):
         )
 
 
+class ContentDecodingFailed(DiagnosticPipError):
+    """Raised when a response body cannot be decoded (e.g. corrupted gzip)."""
+
+    reference = "content-decoding-failed"
+
+    def __init__(self, url: str, error: Exception) -> None:
+        super().__init__(
+            message=f"Failed to decode the response while fetching {escape(url)}",
+            context=Text(str(error)),
+            hint_stmt=(
+                "The server, mirror, or proxy may have sent a corrupted or "
+                "incorrectly compressed response. Try again, or check your "
+                "network/proxy configuration."
+            ),
+            note_stmt="This is an issue with the response content, not pip.",
+        )
+
+
 class IncompleteDownloadError(DiagnosticPipError):
     """Raised when the downloader receives fewer bytes than advertised
     in the Content-Length header."""
