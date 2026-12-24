@@ -141,6 +141,15 @@ class TestPreprocess:
         result = preprocess(content)
         assert list(result) == [(1, "req1"), (3, "req2")]
 
+    def test_indented_comment_with_escape(self) -> None:
+        content = textwrap.dedent("""\
+          req1
+              # comment \\
+          req2
+        """)
+        result = preprocess(content)
+        assert list(result) == [(1, "req1"), (3, "req2")]
+
 
 class TestIgnoreComments:
     """tests for `ignore_comment`"""
@@ -159,6 +168,22 @@ class TestIgnoreComments:
         lines = [(1, "req1"), (2, "req # comment"), (3, "req2")]
         result = ignore_comments(lines)
         assert list(result) == [(1, "req1"), (2, "req"), (3, "req2")]
+
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            ("req\t# comment", ["req"]),
+            ("req   # comment", ["req"]),
+            ("req # one # two", ["req"]),
+            ("  # comment", []),
+            ("   ", []),
+            ("https://e.com/r.zip#egg=r", ["https://e.com/r.zip#egg=r"]),
+            ("https://e.com/r.zip#egg=r # comment", ["https://e.com/r.zip#egg=r"]),
+        ],
+    )
+    def test_comment_boundaries(self, line: str, expected: list[str]) -> None:
+        result = ignore_comments([(1, line)])
+        assert [stripped for _, stripped in result] == expected
 
 
 class TestJoinLines:
