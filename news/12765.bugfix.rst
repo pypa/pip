@@ -1,0 +1,6 @@
+Fold multi-line metadata values in ``pip show`` output into header
+continuation lines, instead of emitting them as unindented lines that break
+the ``Key: value`` format.
+
+
+
