@@ -38,7 +38,6 @@ ReqFileLines = Iterable[tuple[int, str]]
 LineParser = Callable[[str], tuple[str, Values]]
 
 SCHEME_RE = re.compile(r"^(http|https|file):", re.I)
-COMMENT_RE = re.compile(r"(^|\s+)#.*$")
 
 # Matches environment variable-style values in '${MY_VARIABLE_1}' with the
 # variable name consisting of only uppercase letters, digits or the '_'
@@ -500,8 +499,9 @@ def join_lines(lines_enum: ReqFileLines) -> ReqFileLines:
     primary_line_number = None
     new_line: list[str] = []
     for line_number, line in lines_enum:
-        if not line.endswith("\\") or COMMENT_RE.match(line):
-            if COMMENT_RE.match(line):
+        is_comment = line.lstrip().startswith("#")
+        if not line.endswith("\\") or is_comment:
+            if is_comment:
                 # this ensures comments are always matched later
                 line = " " + line
             if new_line:
