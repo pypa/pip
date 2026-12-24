@@ -160,6 +160,21 @@ class TestIgnoreComments:
         result = ignore_comments(lines)
         assert list(result) == [(1, "req1"), (2, "req"), (3, "req2")]
 
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            ("req\t# comment", ["req"]),
+            ("req # one # two", ["req"]),
+            ("  # comment", []),
+            ("   ", []),
+            ("https://e.com/r.zip#egg=r", ["https://e.com/r.zip#egg=r"]),
+            ("https://e.com/r.zip#egg=r # comment", ["https://e.com/r.zip#egg=r"]),
+        ],
+    )
+    def test_comment_boundaries(self, line: str, expected: list[str]) -> None:
+        result = ignore_comments([(1, line)])
+        assert [stripped for _, stripped in result] == expected
+
 
 class TestJoinLines:
     """tests for `join_lines`"""
