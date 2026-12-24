@@ -708,8 +708,10 @@ class TestConnectionErrors:
             "https://user:****@example.com/simple/"
         )
         assert "password" not in message
-        assert "gzip" in context
-        assert "corrupted" in e.value.hint_stmt
+        assert context is not None
+        assert "gzip" in str(context)
+        assert e.value.hint_stmt is not None
+        assert "corrupted" in str(e.value.hint_stmt)
 
     @pytest.mark.network
     def test_broken_proxy(self, session: PipSession) -> None:
