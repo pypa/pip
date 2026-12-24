@@ -141,6 +141,15 @@ class TestPreprocess:
         result = preprocess(content)
         assert list(result) == [(1, "req1"), (3, "req2")]
 
+    def test_indented_comment_with_escape(self) -> None:
+        content = textwrap.dedent("""\
+          req1
+              # comment \\
+          req2
+        """)
+        result = preprocess(content)
+        assert list(result) == [(1, "req1"), (3, "req2")]
+
 
 class TestIgnoreComments:
     """tests for `ignore_comment`"""
@@ -212,22 +221,6 @@ class TestJoinLines:
         expect = [
             (1, "line 1"),
             (2, "line 2 "),
-        ]
-        assert expect == list(join_lines(lines))
-
-    def test_indented_comment_with_escape(self) -> None:
-        lines = enumerate(
-            [
-                "line 1",
-                "    # comment \\",
-                "line 2",
-            ],
-            start=1,
-        )
-        expect = [
-            (1, "line 1"),
-            (2, "     # comment \\"),
-            (3, "line 2"),
         ]
         assert expect == list(join_lines(lines))
 

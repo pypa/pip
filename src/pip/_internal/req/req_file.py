@@ -500,9 +500,8 @@ def join_lines(lines_enum: ReqFileLines) -> ReqFileLines:
     primary_line_number = None
     new_line: list[str] = []
     for line_number, line in lines_enum:
-        is_comment = line.lstrip().startswith("#")
-        if not line.endswith("\\") or is_comment:
-            if is_comment:
+        if not line.endswith("\\") or COMMENT_RE.match(line.lstrip()):
+            if COMMENT_RE.match(line):
                 # this ensures comments are always matched later
                 line = " " + line
             if new_line:
