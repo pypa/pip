@@ -164,6 +164,7 @@ class TestIgnoreComments:
         "line, expected",
         [
             ("req\t# comment", ["req"]),
+            ("req   # comment", ["req"]),
             ("req # one # two", ["req"]),
             ("  # comment", []),
             ("   ", []),
@@ -211,6 +212,22 @@ class TestJoinLines:
         expect = [
             (1, "line 1"),
             (2, "line 2 "),
+        ]
+        assert expect == list(join_lines(lines))
+
+    def test_indented_comment_with_escape(self) -> None:
+        lines = enumerate(
+            [
+                "line 1",
+                "    # comment \\",
+                "line 2",
+            ],
+            start=1,
+        )
+        expect = [
+            (1, "line 1"),
+            (2, "     # comment \\"),
+            (3, "line 2"),
         ]
         assert expect == list(join_lines(lines))
 

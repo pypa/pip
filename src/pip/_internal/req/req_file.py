@@ -38,6 +38,7 @@ ReqFileLines = Iterable[tuple[int, str]]
 LineParser = Callable[[str], tuple[str, Values]]
 
 SCHEME_RE = re.compile(r"^(http|https|file):", re.I)
+COMMENT_RE = re.compile(r"(^|\s)#.*$")
 
 # Matches environment variable-style values in '${MY_VARIABLE_1}' with the
 # variable name consisting of only uppercase letters, digits or the '_'
@@ -522,23 +523,12 @@ def join_lines(lines_enum: ReqFileLines) -> ReqFileLines:
         yield primary_line_number, "".join(new_line)
 
 
-def strip_comment(line: str) -> str:
-    """
-    Removes a comment: a "#" at the start of the line or after whitespace,
-    and everything that follows it.
-    """
-    for i, char in enumerate(line):
-        if char == "#" and (i == 0 or line[i - 1].isspace()):
-            return line[:i]
-    return line
-
-
 def ignore_comments(lines_enum: ReqFileLines) -> ReqFileLines:
     """
     Strips comments and filter empty lines.
     """
     for line_number, line in lines_enum:
-        line = strip_comment(line)
+        line = COMMENT_RE.sub("", line)
         line = line.strip()
         if line:
             yield line_number, line

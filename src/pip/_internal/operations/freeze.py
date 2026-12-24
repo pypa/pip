@@ -16,7 +16,7 @@ from pip._internal.req.constructors import (
     install_req_from_editable,
     install_req_from_line,
 )
-from pip._internal.req.req_file import strip_comment
+from pip._internal.req.req_file import COMMENT_RE
 from pip._internal.utils.direct_url_helpers import direct_url_as_pep440_direct_reference
 
 logger = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ def freeze(
                         )
                     else:
                         line_req = install_req_from_line(
-                            strip_comment(line).strip(),
+                            COMMENT_RE.sub("", line).strip(),
                             isolated=isolated,
                         )
 
@@ -122,7 +122,7 @@ def freeze(
                                     "Requirement file [%s] contains %s, but "
                                     "package %r is not installed",
                                     req_file_path,
-                                    strip_comment(line).strip(),
+                                    COMMENT_RE.sub("", line).strip(),
                                     line_req.name,
                                 )
                             else:
