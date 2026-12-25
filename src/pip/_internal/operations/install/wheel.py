@@ -893,7 +893,8 @@ def install_wheel(
     script_executable: str | None = None,
     *,
     rollback_on_error: bool = False,
-) -> None:
+) -> set[str]:
+    """Install a wheel and return the paths of the files written."""
     with ZipFile(wheel_path, allowZip64=True) as z:
         with (
             req_error_context(req_description),
@@ -913,3 +914,4 @@ def install_wheel(
                 script_executable=script_executable,
                 record=record,
             )
+            return record.written_paths()

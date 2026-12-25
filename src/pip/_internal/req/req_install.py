@@ -691,13 +691,16 @@ class InstallRequirement:
 
     # Top-level Actions
     def uninstall(
-        self, auto_confirm: bool = False, verbose: bool = False
+        self,
+        auto_confirm: bool = False,
+        verbose: bool = False,
+        keep: set[tuple[int, int]] | None = None,
     ) -> UninstallPathSet | None:
         """
         Uninstall the distribution currently satisfying this requirement.
 
         Prompts before removing or modifying files unless
-        ``auto_confirm`` is True.
+        ``auto_confirm`` is True. Files identified in ``keep`` are not removed.
 
         Refuses to delete or modify files outside of ``sys.prefix`` -
         thus uninstallation within a virtual environment can only
@@ -713,7 +716,7 @@ class InstallRequirement:
         logger.info("Found existing installation: %s", dist)
 
         uninstalled_pathset = UninstallPathSet.from_dist(dist)
-        uninstalled_pathset.remove(auto_confirm, verbose)
+        uninstalled_pathset.remove(auto_confirm, verbose, keep)
         return uninstalled_pathset
 
     def _get_archive_name(self, path: str, parentdir: str, rootdir: str) -> str:
@@ -808,7 +811,8 @@ class InstallRequirement:
         script_executable: str | None = None,
         *,
         rollback_on_error: bool = False,
-    ) -> None:
+    ) -> set[str]:
+        """Install the wheel and return the paths of the files written."""
         # Lazy import to avoid transitively importing `_vendor.distlib.compat`
         # which in turn imports `urllib.request` which is slow.
         # During an actual installation, `urllib.request` will end up imported anyway,
@@ -829,7 +833,7 @@ class InstallRequirement:
         assert self.is_wheel
         assert self.local_file_path
 
-        install_wheel(
+        written_paths = install_wheel(
             self.req.name,
             self.local_file_path,
             scheme=scheme,
@@ -842,6 +846,7 @@ class InstallRequirement:
             rollback_on_error=rollback_on_error,
         )
         self.install_succeeded = True
+        return written_paths
 
 
 def check_invalid_constraint_type(req: InstallRequirement) -> str:

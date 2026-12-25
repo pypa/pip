@@ -11,6 +11,7 @@ from pip._internal.utils.logging import indent_log
 from .req_file import parse_requirements
 from .req_install import InstallRequirement
 from .req_set import RequirementSet
+from .req_uninstall import file_ids
 
 __all__ = [
     "RequirementSet",
@@ -60,6 +61,9 @@ def install_given_reqs(
         )
 
     installed = []
+    # When a package is split, the old version of one package lists files that
+    # another now ships. Don't remove any that were installed earlier in this run.
+    written_files: set[tuple[int, int]] = set()
 
     show_progress = logger.isEnabledFor(logging.INFO) and len(to_install) > 1
 
@@ -78,12 +82,14 @@ def install_given_reqs(
             if requirement.should_reinstall:
                 logger.info("Attempting uninstall: %s", req_name)
                 with indent_log():
-                    uninstalled_pathset = requirement.uninstall(auto_confirm=True)
+                    uninstalled_pathset = requirement.uninstall(
+                        auto_confirm=True, keep=written_files
+                    )
             else:
                 uninstalled_pathset = None
 
             try:
-                requirement.install(
+                written_paths = requirement.install(
                     root=root,
                     home=home,
                     prefix=prefix,
@@ -103,6 +109,7 @@ def install_given_reqs(
             else:
                 if uninstalled_pathset and requirement.install_succeeded:
                     uninstalled_pathset.commit()
+                written_files.update(file_ids(written_paths))
 
             installed.append(InstallationResult(req_name))
 

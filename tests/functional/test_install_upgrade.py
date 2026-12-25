@@ -2,6 +2,7 @@ import itertools
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -428,3 +429,44 @@ def test_modifying_pip_presents_error(script: PipTestEnvironment) -> None:
 
     assert "python.exe" in result.stderr or "python.EXE" in result.stderr, str(result)
     assert " -m " in result.stderr, str(result)
+
+
+@pytest.mark.parametrize("core_already_installed", [False, True])
+def test_upgrade_keeps_files_moved_to_another_package(
+    script: PipTestEnvironment, core_already_installed: bool
+) -> None:
+    """Upgrading a package that was split in two must not remove the files that
+    the other package has just installed. (pypa/pip#8509)
+    """
+
+    def build(name: str, version: str, files: list[str], **kwargs: Any) -> None:
+        make_wheel(
+            name,
+            version,
+            extra_files={file: f"VERSION = {version!r}\n" for file in files},
+            **kwargs,
+        ).save_to_dir(script.scratch_path)
+
+    scripts = ["mono = mono.core:main"]
+    build("monolith", "1.0", ["mono/core.py", "mono/extra.py"], console_scripts=scripts)
+    build(
+        "monolith",
+        "2.0",
+        ["mono/extra.py"],
+        metadata_updates={"Requires-Dist": "mono-core==2.0"},
+    )
+    build("mono_core", "1.0", ["mono/old.py"])
+    build("mono_core", "2.0", ["mono/core.py"], console_scripts=scripts)
+
+    install = ["install", "--no-index", "--find-links", str(script.scratch_path)]
+    script.pip(*install, "monolith==1.0")
+    if core_already_installed:
+        script.pip(*install, "mono-core==1.0")
+    script.pip(*install, "monolith==2.0")
+
+    package = script.site_packages_path / "mono"
+    assert (package / "core.py").read_text() == "VERSION = '2.0'\n"
+    assert (package / "extra.py").read_text() == "VERSION = '2.0'\n"
+    assert list(package.glob("__pycache__/core.*.pyc"))
+    assert not (package / "old.py").exists()
+    assert (script.bin_path / f"mono{script.exe}").exists()

@@ -20,6 +20,7 @@ from pip._internal.req.req_uninstall import (
     compact,
     compress_for_output_listing,
     compress_for_rename,
+    file_ids,
     uninstallation_paths,
 )
 
@@ -440,6 +441,27 @@ def test_pth_failed_rollback_reports_path(
     assert entries.rollback()
     assert path.read_bytes() == original
     assert not caplog.records
+
+
+def test_remove_leaves_kept_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A directory holding a kept file must not be moved as a whole."""
+    monkeypatch.setattr(UninstallPathSet, "_permitted", mock_permitted)
+    package = tmp_path / "package"
+    package.mkdir()
+    removed, kept = package / "removed.py", package / "kept.py"
+    removed.touch()
+    kept.touch()
+    uninstall = UninstallPathSet(dist=Mock())
+    uninstall.add(str(removed))
+    uninstall.add(str(kept))
+
+    uninstall.remove(auto_confirm=True, keep=set(file_ids([str(kept)])))
+    uninstall.commit()
+
+    assert kept.exists()
+    assert not removed.exists()
 
 
 class TestStashedUninstallPathSet:
