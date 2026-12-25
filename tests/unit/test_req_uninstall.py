@@ -175,7 +175,8 @@ class TestUninstallPathSet:
         assert not pathset._moved_paths._save_dirs
 
     @pytest.mark.parametrize(
-        "error", [OSError("cannot delete"), BlockedImportError("cold")]
+        "error",
+        [OSError("cannot delete"), FileNotFoundError(), BlockedImportError("cold")],
     )
     def test_failed_first_move_retains_backup(
         self,
@@ -442,6 +443,12 @@ def test_pth_failed_rollback_reports_path(
     assert not caplog.records
 
 
+def _stash_existing(pathset: StashedUninstallPathSet, path: str | Path) -> str:
+    backup = pathset.stash(str(path))
+    assert backup is not None
+    return backup
+
+
 class TestStashedUninstallPathSet:
     WALK_RESULT: list[tuple[str, list[str], list[str]]] = [
         ("A", ["B", "C"], ["a.py"]),
@@ -505,7 +512,7 @@ class TestStashedUninstallPathSet:
         pathset = StashedUninstallPathSet()
 
         paths = [os.path.join(tmpdir, *p.split("/")) for p in paths]
-        stashed_paths = [(p, pathset.stash(p)) for p in paths]
+        stashed_paths = [(p, _stash_existing(pathset, p)) for p in paths]
 
         return pathset, stashed_paths
 
@@ -525,6 +532,20 @@ class TestStashedUninstallPathSet:
             assert os.path.exists(new_path)
 
         assert stashed_paths == pathset._moves
+
+    def test_stash_already_moved_file(self, tmp_path: Path) -> None:
+        source = tmp_path / "script"
+        source.write_text("original")
+        pathset = StashedUninstallPathSet()
+        backup = _stash_existing(pathset, source)
+
+        second = pathset.stash(str(source))
+
+        assert second is None
+        assert pathset.recovery_paths == ((str(source), backup),)
+
+        pathset.rollback()
+        assert source.read_text() == "original"
 
     @pytest.mark.parametrize(
         "kind",
@@ -553,7 +574,7 @@ class TestStashedUninstallPathSet:
 
         with monkeypatch.context() as patch:
             patch.setattr(os, "rename", Mock(side_effect=OSError("cross-device")))
-            stashed = Path(pathset.stash(str(source)))
+            stashed = Path(_stash_existing(pathset, source))
 
         assert not source.exists()
         assert stashed.is_symlink() == (kind == "symlink")
@@ -634,7 +655,8 @@ class TestStashedUninstallPathSet:
         paths = [tmp_path / f"file{index}.txt" for index in range(3)]
         for path in paths:
             path.write_text(path.name)
-        backups = [pathset.stash(str(path)) for path in paths]
+
+        backups = [_stash_existing(pathset, path) for path in paths]
 
         errors: dict[str, Exception] = {}
         if failure == "mixed":
@@ -717,7 +739,8 @@ class TestStashedUninstallPathSet:
         (source / "first.txt").write_text("first")
         (source / "second.txt").write_text("second")
         pathset = StashedUninstallPathSet()
-        backup = Path(pathset.stash(str(source)))
+        backup = Path(_stash_existing(pathset, source))
+
         error = BlockedImportError("cold import")
         original_copy = shutil.copy2
 
@@ -777,12 +800,13 @@ class TestStashedUninstallPathSet:
         original = tmp_path / "file.txt"
         original.write_text("original")
         pathset = StashedUninstallPathSet()
-        backup = Path(pathset.stash(str(original)))
+        backup = Path(_stash_existing(pathset, original))
         backup.unlink()
         original.parent.mkdir(parents=True, exist_ok=True)
         original.write_text("replacement")
 
         pathset.rollback()
+
         assert not pathset.can_rollback
         assert pathset.recovery_paths == ((str(original), str(backup)),)
         assert original.read_text() == "replacement"
@@ -808,7 +832,8 @@ class TestStashedUninstallPathSet:
         pathset = StashedUninstallPathSet()
         if prior_move:
             previous.write_text("previous")
-            pathset.stash(str(previous))
+            _stash_existing(pathset, previous)
+
         error = BlockedImportError("cold import")
         original_copy = shutil.copy2
 
@@ -887,9 +912,11 @@ class TestStashedUninstallPathSet:
         filelink.symlink_to(afile)
 
         pathset = StashedUninstallPathSet()
-        stashed_paths = []
-        stashed_paths.append(pathset.stash(os.fspath(dirlink)))
-        stashed_paths.append(pathset.stash(os.fspath(filelink)))
+        stashed_paths = [
+            _stash_existing(pathset, dirlink),
+            _stash_existing(pathset, filelink),
+        ]
+
         for stashed_path in stashed_paths:
             assert os.path.lexists(stashed_path)
         assert not os.path.exists(dirlink)
@@ -919,15 +946,22 @@ class TestStashedUninstallPathSet:
         afile.write_text("...")
         filelink = tmpdir / "filelink"
         filelink.symlink_to(afile)
+        alias = tmpdir / "alias"
+        alias.symlink_to(filelink)
 
         pathset = StashedUninstallPathSet()
-        stashed_paths = []
-        stashed_paths.append(pathset.stash(os.fspath(dirlink)))
-        stashed_paths.append(pathset.stash(os.fspath(filelink)))
+        stashed_paths = [
+            _stash_existing(pathset, dirlink),
+            _stash_existing(pathset, filelink),
+            # Moving filelink leaves alias dangling.
+            _stash_existing(pathset, alias),
+        ]
+
         for stashed_path in stashed_paths:
             assert os.path.lexists(stashed_path)
         assert not os.path.lexists(dirlink)
         assert not os.path.lexists(filelink)
+        assert not os.path.lexists(alias)
 
         pathset.rollback()
 
@@ -938,6 +972,7 @@ class TestStashedUninstallPathSet:
         assert os.path.isdir(dirlink)
         assert os.path.lexists(filelink)
         assert os.path.isfile(filelink)
+        assert alias.readlink() == filelink
 
         # link targets untouched
         assert os.path.isdir(adir)

@@ -1,0 +1,1 @@
+Fix uninstalling packages with script names that differ only in case.
