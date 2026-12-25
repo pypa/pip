@@ -24,6 +24,14 @@ def normalize_project_url_label(label: str) -> str:
     return label.translate(removal_map).lower()
 
 
+def _fold_value(value: object) -> str:
+    """Fold legacy License, the only multi-line field; others are single-line."""
+    lines = str(value).splitlines()
+    if not lines:
+        return ""
+    return "\n ".join(line.strip() for line in lines)
+
+
 class ShowCommand(Command):
     """
     Show information about one or more installed packages.
@@ -206,7 +214,7 @@ def print_results(
         if metadata_version_tuple >= (2, 4) and dist.license_expression:
             write_output("License-Expression: %s", dist.license_expression)
         else:
-            write_output("License: %s", dist.license)
+            write_output("License: %s", _fold_value(dist.license))
         write_output("Location: %s", dist.location)
         if dist.editable_project_location is not None:
             write_output(
