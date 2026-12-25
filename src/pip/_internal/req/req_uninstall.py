@@ -93,6 +93,22 @@ def uninstallation_paths(dist: BaseDistribution) -> Generator[str, None, None]:
             yield path
 
 
+def file_ids(paths: Iterable[str]) -> Generator[tuple[int, int], None, None]:
+    """Yield an identifier for the file at each path that has one.
+
+    Unlike the path itself, it doesn't depend on how the path is spelled,
+    e.g. its letter case on a case-insensitive filesystem.
+    """
+    for path in paths:
+        try:
+            st = os.lstat(os.path.normpath(path))
+        except OSError:
+            continue
+        # Zero means the filesystem doesn't provide identifiers.
+        if st.st_ino:
+            yield st.st_dev, st.st_ino
+
+
 def compact(paths: Iterable[str]) -> set[str]:
     """Compact a path set to contain the minimal number of paths
     necessary to contain all paths in the set. If /a/path/ and
@@ -412,9 +428,20 @@ class UninstallPathSet:
         else:
             self._refuse.add(pth_file)
 
-    def remove(self, auto_confirm: bool = False, verbose: bool = False) -> None:
+    def remove(
+        self,
+        auto_confirm: bool = False,
+        verbose: bool = False,
+        keep: set[tuple[int, int]] | None = None,
+    ) -> None:
         """Remove paths in ``self._paths`` with confirmation (unless
-        ``auto_confirm`` is True)."""
+        ``auto_confirm`` is True). Files identified in ``keep`` (see
+        ``file_ids``) are left in place."""
+
+        if keep:
+            # This must happen before compress_for_rename(), which moves a
+            # whole directory only if every file in it is to be removed.
+            self._paths = {p for p in self._paths if keep.isdisjoint(file_ids([p]))}
 
         if not self._paths:
             logger.info(

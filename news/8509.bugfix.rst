@@ -1,0 +1,2 @@
+Fix upgrades deleting files of a package installed in the same run, such as
+when a package is split in two and some of its files move to a new dependency.
