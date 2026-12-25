@@ -54,15 +54,11 @@ def test_print_results_license_for_metadata_version(
     assert unexpected not in messages
 
 
-
 def test_print_results_folds_multiline_license(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    import dataclasses
-
     caplog.set_level(logging.INFO)
-    info = dataclasses.replace(
-        _package_info(""),
+    info = _package_info("")._replace(
         license="first line\nsecond line",
         author="Jane Doe\nJohn Doe",
     )
