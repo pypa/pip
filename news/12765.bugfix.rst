@@ -1,6 +1,3 @@
 Fold a multi-line legacy ``License`` value in ``pip show`` output into header
 continuation lines, instead of emitting it as unindented lines that break
 the ``Key: value`` format.
-
-
-
