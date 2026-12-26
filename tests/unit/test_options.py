@@ -4,6 +4,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from optparse import Values
+from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
 
@@ -651,3 +652,66 @@ class TestReleaseControlOptions:
 
         # Should not raise
         cmdoptions.check_release_control_exclusive(options)
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        ([], ["https://configured.invalid/simple"]),
+        (["--no-extra-index-url"], []),
+        (
+            ["--extra-index-url", "https://first.invalid/simple", "--no-extra-index-url"],
+            [],
+        ),
+        (
+            ["--no-extra-index-url", "--extra-index-url", "https://later.invalid/simple"],
+            ["https://later.invalid/simple"],
+        ),
+        (["--no-extra-index-url", "--no-extra-index-url"], []),
+    ],
+)
+@pytest.mark.parametrize("command", ["install", "download", "wheel", "index", "lock"])
+def test_clear_extra_index_urls(
+    args: list[str],
+    expected: list[str],
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PIP_EXTRA_INDEX_URL", "https://configured.invalid/simple")
+    monkeypatch.setenv("PIP_INDEX_URL", "https://primary.invalid/simple")
+    options, _ = create_command(command).parse_args(args)
+    assert options.extra_index_urls == expected
+    assert options.index_url == "https://primary.invalid/simple"
+    assert not options.no_index
+
+
+def test_clear_extra_index_urls_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = tmp_path / "pip.conf"
+    config.write_text(
+        "[global]\n"
+        "index-url = https://primary.invalid/simple\n"
+        "extra-index-url = https://configured.invalid/simple\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PIP_CONFIG_FILE", str(config))
+    monkeypatch.delenv("PIP_EXTRA_INDEX_URL", raising=False)
+    monkeypatch.delenv("PIP_INDEX_URL", raising=False)
+    command = create_command("install")
+    options, _ = command.parse_args(["--no-extra-index-url"])
+    assert options.extra_index_urls == []
+    assert options.index_url == "https://primary.invalid/simple"
+    options, _ = command.parse_args([])
+    assert options.extra_index_urls == ["https://configured.invalid/simple"]
+
+
+def test_clear_extra_index_urls_cli_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("PIP_NO_EXTRA_INDEX_URL", "true")
+    with pytest.raises(SystemExit):
+        create_command("install").parse_args([])
+    assert "This option is command-line only." in capsys.readouterr().err

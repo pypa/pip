@@ -220,6 +220,13 @@ Rather they are all checked, and the "best" match for the requirements (in
 terms of version number - see the
 :ref:`specification <pypug:version-specifiers>` for details) is selected.
 
+Use ``--no-extra-index-url`` to clear additional indexes inherited from
+configuration files, environment variables, or preceding command-line options.
+The primary index and ``--find-links`` are unchanged. Subsequent
+``--extra-index-url`` options or additional indexes declared in requirements
+files can still introduce sources. This option is only supported on the
+command line; it is not a permanent restriction on package sources.
+
 See the :ref:`pip install Examples<pip install Examples>`.
 
 .. _`0-ssl certificate verification`:
