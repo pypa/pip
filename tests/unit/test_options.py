@@ -660,11 +660,19 @@ class TestReleaseControlOptions:
         ([], ["https://configured.invalid/simple"]),
         (["--no-extra-index-url"], []),
         (
-            ["--extra-index-url", "https://first.invalid/simple", "--no-extra-index-url"],
+            [
+                "--extra-index-url",
+                "https://first.invalid/simple",
+                "--no-extra-index-url",
+            ],
             [],
         ),
         (
-            ["--no-extra-index-url", "--extra-index-url", "https://later.invalid/simple"],
+            [
+                "--no-extra-index-url",
+                "--extra-index-url",
+                "https://later.invalid/simple",
+            ],
             ["https://later.invalid/simple"],
         ),
         (["--no-extra-index-url", "--no-extra-index-url"], []),
