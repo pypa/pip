@@ -47,3 +47,25 @@ def test_config_handler_preserves_programming_errors() -> None:
     invoke = _config_handler("get", handler)
     with pytest.raises(TypeError, match="An error inside the handler"):
         invoke(Values(), ["global.key"])
+
+
+@pytest.mark.parametrize(
+    "fname",
+    ['/tmp/a"b/pip.conf', "/tmp/$(touch pwned)/pip.conf", "/tmp/`id`/pip.conf"],
+)
+def test_config_edit_passes_filename_as_argv_without_shell(
+    fname: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[object, dict[str, object]]] = []
+    monkeypatch.setattr(
+        "subprocess.check_call",
+        lambda *args, **kwargs: calls.append((args[0], kwargs)),
+    )
+    command = ConfigurationCommand(name="config", summary="Manage configuration")
+    command.configuration = type(
+        "Config", (), {"get_file_to_edit": lambda self: fname}
+    )()
+    options = Values()
+    options.editor = "code --wait"
+    command.open_in_editor(options)
+    assert calls == [(["code", "--wait", fname], {})]

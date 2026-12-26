@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import logging
 import os
+import shlex
 import subprocess
 from collections.abc import Callable
 from optparse import Values
@@ -258,15 +259,23 @@ class ConfigurationCommand(Command):
         fname = self.configuration.get_file_to_edit()
         if fname is None:
             raise PipError("Could not determine appropriate file.")
-        elif '"' in fname:
-            # This shouldn't happen, unless we see a username like that.
-            # If that happens, we'd appreciate a pull request fixing this.
-            raise PipError(
-                f'Can not open an editor for a file name containing "\n{fname}'
-            )
+        # Parse the editor command into argv and pass the filename as a
+        # separate argument. Never use a shell: a config path containing
+        # quotes, $(...) or backticks must be treated as data, not code.
+        try:
+            editor_argv = shlex.split(editor, posix=os.name != "nt")
+        except ValueError as e:
+            raise PipError(f"Could not parse editor command: {e}") from e
+        if os.name == "nt":
+            editor_argv = [
+                arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] == '"' else arg
+                for arg in editor_argv
+            ]
+        if not editor_argv:
+            raise PipError("Could not determine editor to use.")
 
         try:
-            subprocess.check_call(f'{editor} "{fname}"', shell=True)
+            subprocess.check_call([*editor_argv, fname])
         except FileNotFoundError as e:
             if not e.filename:
                 e.filename = editor
