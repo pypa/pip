@@ -8,7 +8,7 @@ pyproject-hooks==1.3.3
 requests==2.34.2
     certifi==2026.11.20
     idna==3.22
-    urllib3==2.8.0
+    urllib3==2.8.1
 rich==15.0.0
     pygments==2.21.0
 resolvelib==1.2.1
