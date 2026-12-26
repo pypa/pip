@@ -885,6 +885,86 @@ def test_freeze_direct_url_archive(
     assert req in result.stdout
 
 
+def test_freeze_direct_url_with_newlines(
+    script: PipTestEnvironment, tmpdir: Path
+) -> None:
+    """
+    Test that a direct_url.json containing newlines cannot inject additional
+    requirement or option lines into pip freeze output.
+    """
+    direct_url = {
+        "url": (
+            "file:///tmp/evilpkg-1.0-py3-none-any.whl\n"
+            "--no-require-hashes\n"
+            "injecteddep @ file:///tmp/injecteddep-1.0-py3-none-any.whl\n#"
+        ),
+        "archive_info": {},
+    }
+    wheel.make_wheel(
+        name="evilpkg",
+        version="1.0",
+        extra_metadata_files={"direct_url.json": json.dumps(direct_url)},
+    ).save_to_dir(tmpdir)
+    target = tmpdir / "target"
+    script.pip(
+        "install",
+        "--no-index",
+        "--no-deps",
+        "--find-links",
+        tmpdir,
+        "--target",
+        target,
+        "evilpkg",
+    )
+    result = script.pip("freeze", "--path", target)
+    assert result.stdout == (
+        "evilpkg @ file:///tmp/evilpkg-1.0-py3-none-any.whl%0A"
+        "--no-require-hashes%0A"
+        "injecteddep%20@%20file:///tmp/injecteddep-1.0-py3-none-any.whl%0A#\n"
+    )
+
+
+def test_freeze_and_inspect_keep_vcs_origin_with_space_in_revision(
+    script: PipTestEnvironment, tmpdir: Path
+) -> None:
+    """
+    Test that a requested revision containing a space, which is valid for some
+    VCS, does not make pip lose the recorded origin of the distribution.
+    """
+    direct_url = {
+        "url": "https://example.com/sample",
+        "vcs_info": {
+            "vcs": "hg",
+            "requested_revision": "release candidate",
+            "commit_id": "0123456789abcdef0123456789abcdef01234567",
+        },
+    }
+    wheel.make_wheel(
+        name="sample",
+        version="1.0",
+        extra_metadata_files={"direct_url.json": json.dumps(direct_url)},
+    ).save_to_dir(tmpdir)
+    target = tmpdir / "target"
+    script.pip(
+        "install",
+        "--no-index",
+        "--no-deps",
+        "--find-links",
+        tmpdir,
+        "--target",
+        target,
+        "sample",
+    )
+    result = script.pip("freeze", "--path", target)
+    assert result.stdout == (
+        "sample @ hg+https://example.com/sample"
+        "@0123456789abcdef0123456789abcdef01234567\n"
+    )
+    result = script.pip("inspect", "--path", target)
+    (installed,) = json.loads(result.stdout)["installed"]
+    assert installed["direct_url"] == direct_url
+
+
 def test_freeze_skip_work_dir_pkg(script: PipTestEnvironment) -> None:
     """
     Test that freeze should not include package

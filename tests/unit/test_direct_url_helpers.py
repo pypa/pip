@@ -99,6 +99,36 @@ def test_as_pep440_requirement_vcs() -> None:
     )
 
 
+def test_as_pep440_requirement_quotes_unsafe_characters() -> None:
+    direct_url = DirectUrl(
+        url="https://example.invalid/pkg.whl\n--no-require-hashes",
+        archive_info=ArchiveInfo(hashes={"sha256": "abc\n-r /etc/passwd"}),
+        subdirectory="src\n--index-url https://example.invalid/simple",
+    )
+    direct_url.validate()
+    assert direct_url_as_pep440_direct_reference(direct_url, "pkg") == (
+        "pkg @ https://example.invalid/pkg.whl%0A--no-require-hashes"
+        "#sha256=abc%0A-r%20/etc/passwd"
+        "&subdirectory=src%0A--index-url%20https://example.invalid/simple"
+    )
+
+
+def test_as_pep440_requirement_quotes_unsafe_vcs_characters() -> None:
+    direct_url = DirectUrl(
+        url="https://example.invalid/repo\n--index-url https://example.invalid/simple",
+        vcs_info=VcsInfo(
+            vcs="git\n--no-require-hashes",
+            commit_id="abc\n-r /etc/passwd",
+        ),
+    )
+    direct_url.validate()
+    assert direct_url_as_pep440_direct_reference(direct_url, "pkg") == (
+        "pkg @ git%0A--no-require-hashes+https://example.invalid/repo"
+        "%0A--index-url%20https://example.invalid/simple"
+        "@abc%0A-r%20/etc/passwd"
+    )
+
+
 @mock.patch("pip._internal.vcs.git.Git.get_revision")
 def test_from_link_vcs(mock_get_backend_for_scheme: mock.Mock) -> None:
     _direct_url_from_link = partial(direct_url_from_link, source_dir="...")
