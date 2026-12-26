@@ -229,12 +229,19 @@ class Distribution(BaseDistribution):
         ]
 
     def iter_dependencies(self, extras: Collection[str] = ()) -> Iterable[Requirement]:
-        environments = [prepare_environment({"extra": e}) for e in extras or ("",)]
+        environments = None
         for req_string in self.metadata.get_all("Requires-Dist", []):
             # strip() because email.message.Message.get_all() may return a leading \n
             # in case a long header was wrapped.
             req = get_requirement(req_string.strip())
             if not req.marker:
                 yield req
-            elif any(req.marker.evaluate_prepared(env) for env in environments):
+                continue
+
+            if environments is None:
+                environments = [
+                    prepare_environment({"extra": e}) for e in extras or ("",)
+                ]
+
+            if any(req.marker.evaluate_prepared(env) for env in environments):
                 yield req
