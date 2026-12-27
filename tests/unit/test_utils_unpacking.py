@@ -784,4 +784,4 @@ def test_is_within_directory_resolves_symlinks_by_default(tmp_path: Path) -> Non
         link.symlink_to(outside, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks not supported")
-    assert not is_within_directory(str(link / "file.txt"), str(directory))
+    assert not is_within_directory(str(directory), str(link / "file.txt"))
