@@ -772,3 +772,16 @@ def test_polyglot_ambiguous_name_rejected(tmp_path: Path) -> None:
     _write_polyglot(archive)
     with pytest.raises(InstallationError):
         unpack_file(str(archive), str(tmp_path / "out"))
+
+
+def test_is_within_directory_resolves_symlinks_by_default(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    directory = tmp_path / "directory"
+    directory.mkdir()
+    link = directory / "link"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported")
+    assert not is_within_directory(str(link / "file.txt"), str(directory))
