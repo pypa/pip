@@ -1,0 +1,1 @@
+Let ``pip lock`` support local directories outside of lock directory root.

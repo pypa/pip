@@ -122,6 +122,39 @@ def test_lock_local_directory(
     ]
 
 
+def test_lock_relative_local_directory(
+    script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
+) -> None:
+    project_path = tmp_path / "pkga"
+    project_path.mkdir()
+    project_path.joinpath("pyproject.toml").write_text(textwrap.dedent("""\
+            [project]
+            name = "pkga"
+            version = "1.0"
+            """))
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    result = script.pip(
+        "lock",
+        "../pkga",
+        "--quiet",
+        "--output=-",
+        "--no-build-isolation",  # to use the pre-installed setuptools
+        "--no-index",
+        "--find-links",
+        str(shared_data.root / "packages/"),
+        cwd=workdir,
+        expect_stderr=True,  # for the experimental warning
+    )
+    pylock = tomllib.loads(result.stdout)
+    assert pylock["packages"] == [
+        {
+            "name": "pkga",
+            "directory": {"path": "../pkga"},
+        },
+    ]
+
+
 def test_lock_local_editable_with_dep(
     script: PipTestEnvironment, shared_data: TestData, tmp_path: Path
 ) -> None:
