@@ -250,40 +250,31 @@ class RichPipStreamHandler(RichHandler):
         return super().handleError(record)
 
 
-def _format_output_message(msg: Any, *args: Any) -> str:
-    # Match logging's %-style argument handling; write_output passes the
-    # same message and args to logger.info when the console can show INFO.
-    if args:
-        return str(msg) % args
-    return str(msg)
-
-
 def should_directly_write_output(logger: logging.Logger) -> bool:
-    if not logger.isEnabledFor(logging.INFO):
-        return True
+    console_handlers = [
+        handler
+        for handler in logging.getLogger().handlers
+        if isinstance(handler, RichPipStreamHandler)
+    ]
+    # Without a console handler, setup_logging() was not called and there is no
+    # console to write to.
+    if not console_handlers:
+        return False
 
-    has_console_handler = False
+    return not logger.isEnabledFor(logging.INFO) or all(
+        handler.level > logging.INFO for handler in console_handlers
+    )
+
+
+def write_output_direct(logger: logging.Logger, msg: Any, *args: Any) -> None:
+    # Use the stdout handler, so that the output is the same as without --quiet.
+    record = logger.makeRecord(logger.name, logging.INFO, "", 0, msg, args, None)
     for handler in logging.getLogger().handlers:
-        if not isinstance(handler, RichPipStreamHandler):
-            continue
-        has_console_handler = True
-        if handler.level <= logging.INFO:
-            return False
-
-    return has_console_handler
-
-
-def write_output_direct(msg: Any, *args: Any) -> None:
-    text = _format_output_message(msg, *args)
-    indentation = get_indentation()
-    if indentation:
-        prefix = " " * indentation
-        text = "".join(prefix + line for line in text.splitlines(True))
-
-    try:
-        get_console().print(text, overflow="ignore", crop=False, highlight=False)
-    except BrokenPipeError as exc:
-        raise BrokenStdoutLoggingError() from exc
+        if (
+            isinstance(handler, RichPipStreamHandler)
+            and handler.console is _stdout_console
+        ):
+            handler.emit(record)
 
 
 class BetterRotatingFileHandler(logging.handlers.RotatingFileHandler):

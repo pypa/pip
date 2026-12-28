@@ -419,9 +419,9 @@ def write_output(msg: Any, *args: Any, show_on_quiet: bool = True) -> None:
         )
 
         if should_directly_write_output(logger):
-            write_output_direct(msg, *args)
-            return
+            write_output_direct(logger, msg, *args)
 
+    # Even when the console hides INFO, --log should still record the output.
     logger.info(msg, *args)
 
 

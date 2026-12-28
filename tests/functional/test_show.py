@@ -43,6 +43,16 @@ def test_basic_show_quiet(script: PipTestEnvironment) -> None:
     assert any(line.startswith("Location: ") for line in lines)
 
 
+def test_basic_show_quiet_is_logged(script: PipTestEnvironment) -> None:
+    """
+    Test that the package output is printed once and still reaches the log file.
+    """
+    log_path = script.scratch_path / "log.txt"
+    result = script.pip("show", "--quiet", "--log", log_path, "pip")
+    assert result.stdout.count("Name: pip\n") == 1
+    assert "Name: pip" in log_path.read_text()
+
+
 def test_show_without_files_does_not_read_installed_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
