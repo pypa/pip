@@ -31,6 +31,8 @@ from pip._internal.operations.install import wheel
 from pip._internal.operations.install.wheel import (
     InstalledCSVRow,
     RecordPath,
+    _is_windows_reserved_script_name,
+    _raise_for_invalid_entrypoint,
     get_console_script_specs,
 )
 from pip._internal.utils.compat import WINDOWS
@@ -1055,3 +1057,88 @@ def test_raise_for_invalid_entrypoint_rejects_other_drive() -> None:
     # check must not raise on mismatched drives.
     with pytest.raises(InstallationError, match="outside the scripts directory"):
         wheel._raise_for_invalid_entrypoint("D:\\outside = simple:main", "C:\\env\\bin")
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "CON",
+        "con.exe",
+        "NUL.txt",
+        "aux",
+        "PRN",
+        "COM1",
+        "com9.py",
+        "LPT1",
+        "CONIN$",
+        "foo:bar",
+        "CON:stream",
+        "dir/CON",
+        "dir\\nul.txt",
+        "CON.",
+        "CON ",
+    ],
+)
+def test_is_windows_reserved_script_name(name: str) -> None:
+    assert _is_windows_reserved_script_name(name)
+
+
+@pytest.mark.parametrize(
+    "name", ["pip", "console", "com10", "lpt0", "conman", "null", "foo.bar"]
+)
+def test_is_not_windows_reserved_script_name(name: str) -> None:
+    assert not _is_windows_reserved_script_name(name)
+
+
+@pytest.mark.parametrize(
+    "specification",
+    [
+        "CON = module:func",
+        "nul.txt = module:func",
+        "COM1 = module:func",
+        "foo:bar = module:func",
+    ],
+)
+def test_raise_for_invalid_entrypoint_windows_reserved(
+    specification: str, tmp_path: pathlib.Path
+) -> None:
+    with pytest.raises(InstallationError, match="reserved Windows"):
+        _raise_for_invalid_entrypoint(specification, str(tmp_path))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
