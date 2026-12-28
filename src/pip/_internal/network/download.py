@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import email.message
 import logging
 import mimetypes
@@ -18,7 +19,14 @@ from pip._vendor.urllib3._collections import HTTPHeaderDict
 from pip._vendor.urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from pip._internal.cli.progress_bars import BarType, get_download_progress_renderer
-from pip._internal.exceptions import IncompleteDownloadError, NetworkConnectionError
+from pip._internal.exceptions import (
+    ConnectionFailedError,
+    ConnectionTimeoutError,
+    IncompleteDownloadError,
+    NetworkConnectionError,
+    ProxyConnectionError,
+    SSLVerificationError,
+)
 from pip._internal.models.link import (
     Link,
     PathComponent,
@@ -203,11 +211,16 @@ class Downloader:
         filepath = join_within_directory(
             location, _get_http_response_filename(resp, link)
         )
-        with open(filepath, "wb") as content_file:
-            download = _FileDownload(link, content_file, download_size)
-            self._process_response(download, resp)
-            if download.is_incomplete():
-                self._attempt_resumes_or_redownloads(download, resp)
+        try:
+            with open(filepath, "wb") as content_file:
+                download = _FileDownload(link, content_file, download_size)
+                self._process_response(download, resp)
+                if download.is_incomplete():
+                    self._attempt_resumes_or_redownloads(download, resp)
+        except IncompleteDownloadError:
+            with contextlib.suppress(OSError):
+                os.remove(filepath)
+            raise
 
         content_type = resp.headers.get("Content-Type", "")
         return filepath, content_type
@@ -266,12 +279,28 @@ class Downloader:
                         raise IncompleteDownloadError(download)
 
                 self._process_response(download, resume_resp)
-            except (ConnectionError, ReadTimeoutError, ProtocolError, OSError):
+            except (
+                ConnectionFailedError,
+                ConnectionTimeoutError,
+                ProxyConnectionError,
+                SSLVerificationError,
+                ReadTimeoutError,
+                ProtocolError,
+                OSError,
+            ):
+                # The error handling here is tricky, a few notes:
+                #
+                # - The diagnostic connection errors are raised by our custom
+                #   requests.request() connection exception handler.
+                # - ProtocolError is raised by urllib3 when the returned data length
+                #   doesn't match the response Content-Length.
+                # - ReadTimeoutError / ProtocolError come straight from urllib3 (via
+                #   process_response) and aren't caught by our connection exception
+                #   handler since they occur while *streaming* a response.
                 continue
 
         # No more resume attempts. Raise an error if the download is still incomplete.
         if download.is_incomplete():
-            os.remove(download.output_file.name)
             raise IncompleteDownloadError(download)
 
         # If we successfully completed the download via resume, manually cache it

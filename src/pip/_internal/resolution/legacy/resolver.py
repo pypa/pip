@@ -123,6 +123,7 @@ class Resolver(BaseResolver):
         make_install_req: InstallRequirementProvider,
         use_user_site: bool,
         ignore_dependencies: bool,
+        only_dependencies: bool,  # unused, for compatibility with new resolver
         ignore_installed: bool,
         ignore_requires_python: bool,
         force_reinstall: bool,
@@ -414,6 +415,8 @@ class Resolver(BaseResolver):
         """
         if req.link is None:
             req.link = self._find_requirement_link(req)
+            if req.link is not None:
+                req.set_source_link(req.link)
 
         if self.wheel_cache is None or self.preparer.require_hashes:
             return
