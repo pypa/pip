@@ -1,0 +1,1 @@
+Use the ``ZipInfo`` entry in ``unzip_file`` instead of resolving by filename string, and match ``.whl`` extensions case-insensitively in ``unpack_file``.
