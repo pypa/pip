@@ -682,7 +682,6 @@ class TestInstallUnpackedWheel:
             "1.2.0",
             extra_data_files={f"data/{data_path}": "some data"},
         ).save_to_dir(str(tmp_path))
-
         wheel.install_wheel(
             self.name,
             self.wheelpath,
@@ -1103,42 +1102,3 @@ def test_raise_for_invalid_entrypoint_windows_reserved(
 ) -> None:
     with pytest.raises(InstallationError, match="reserved Windows"):
         _raise_for_invalid_entrypoint(specification, str(tmp_path))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
