@@ -1,0 +1,6 @@
+Reject script entry point names that are reserved Windows device names
+(such as ``CON``, ``NUL`` and ``COM1``) or contain a colon, which
+Windows interprets as an alternate data stream separator.
+
+
+
