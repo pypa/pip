@@ -1,0 +1,1 @@
+Reject ``#subdirectory=`` fragments that escape the downloaded source directory.

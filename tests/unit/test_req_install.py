@@ -7,6 +7,7 @@ import pytest
 from pip._vendor.packaging.requirements import Requirement
 
 from pip._internal.exceptions import InstallationError
+from pip._internal.models.link import Link
 from pip._internal.req.constructors import (
     install_req_from_line,
     install_req_from_req_string,
@@ -50,6 +51,73 @@ class TestInstallRequirementBuildDirectory:
         requirement = install_req_from_line(install_dir.as_posix())
 
         assert requirement.link is not None
+
+
+class TestInstallRequirementSourceDirectory:
+    @pytest.mark.parametrize(
+        "subdirectory, expected",
+        [
+            (None, ""),
+            ("", ""),
+            ("subdir", "subdir"),
+            ("nested/../subdir", os.path.join("nested", "..", "subdir")),
+        ],
+    )
+    def test_unpacked_source_directory_within_source(
+        self, tmp_path: Path, subdirectory: str | None, expected: str
+    ) -> None:
+        fragment = "" if subdirectory is None else f"#subdirectory={subdirectory}"
+        requirement = InstallRequirement(
+            None, None, link=Link(f"https://example.com/project{fragment}")
+        )
+        requirement.source_dir = str(tmp_path)
+
+        assert os.path.normpath(
+            requirement.unpacked_source_directory
+        ) == os.path.normpath(os.path.join(str(tmp_path), expected))
+
+    def test_unpacked_source_directory_rejects_absolute(self, tmp_path: Path) -> None:
+        outside = tmp_path.parent / "outside"
+        requirement = InstallRequirement(
+            None,
+            None,
+            link=Link(f"https://example.com/project#subdirectory={outside}"),
+        )
+        requirement.source_dir = str(tmp_path)
+
+        with pytest.raises(InstallationError, match="outside the source directory"):
+            _ = requirement.unpacked_source_directory
+
+    @pytest.mark.parametrize("subdirectory", ["../outside", "../../outside"])
+    def test_unpacked_source_directory_rejects_parent(
+        self, tmp_path: Path, subdirectory: str
+    ) -> None:
+        requirement = InstallRequirement(
+            None,
+            None,
+            link=Link(f"https://example.com/project#subdirectory={subdirectory}"),
+        )
+        requirement.source_dir = str(tmp_path)
+
+        with pytest.raises(InstallationError, match="outside the source directory"):
+            _ = requirement.unpacked_source_directory
+
+    @pytest.mark.skipif(os.name == "nt", reason="creating symlinks requires privileges")
+    def test_unpacked_source_directory_rejects_symlink_escape(
+        self, tmp_path: Path
+    ) -> None:
+        outside = tmp_path.parent / "outside"
+        outside.mkdir()
+        (tmp_path / "link").symlink_to(outside, target_is_directory=True)
+        requirement = InstallRequirement(
+            None,
+            None,
+            link=Link("https://example.com/project#subdirectory=link"),
+        )
+        requirement.source_dir = str(tmp_path)
+
+        with pytest.raises(InstallationError, match="outside the source directory"):
+            _ = requirement.unpacked_source_directory
 
 
 class TestInstallRequirementFrom:

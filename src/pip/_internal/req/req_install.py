@@ -51,7 +51,7 @@ from pip._internal.utils.misc import (
 from pip._internal.utils.packaging import get_requirement, requirement_without_marker
 from pip._internal.utils.subprocess import runner_with_spinner_message
 from pip._internal.utils.temp_dir import TempDirectory, TempDirectoryKind
-from pip._internal.utils.unpacking import unpack_file
+from pip._internal.utils.unpacking import is_within_directory, unpack_file
 from pip._internal.utils.virtualenv import running_under_virtualenv
 from pip._internal.vcs import vcs
 
@@ -487,9 +487,16 @@ class InstallRequirement:
     @property
     def unpacked_source_directory(self) -> str:
         assert self.source_dir, f"No source dir for {self}"
-        return os.path.join(
-            self.source_dir, self.link and self.link.subdirectory_fragment or ""
-        )
+        subdirectory = self.link and self.link.subdirectory_fragment or ""
+        unpacked_source_directory = os.path.join(self.source_dir, subdirectory)
+        if subdirectory and not is_within_directory(
+            self.source_dir, unpacked_source_directory, resolve_symlinks=True
+        ):
+            raise InstallationError(
+                f"Subdirectory {subdirectory!r} is outside the source directory "
+                f"{self.source_dir!r}"
+            )
+        return unpacked_source_directory
 
     @property
     def setup_py_path(self) -> str:
