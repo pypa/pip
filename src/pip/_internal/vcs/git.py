@@ -224,6 +224,10 @@ class Git(VersionControl):
         # rev return value is always non-None.
         assert rev is not None
 
+        # Prefer a full commit over a branch or tag of the same name.
+        if looks_like_hash(rev) and cls.has_commit(dest, rev):
+            return rev_options
+
         sha, is_branch = cls.get_revision_sha(dest, rev)
 
         if sha is not None:

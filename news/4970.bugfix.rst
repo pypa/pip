@@ -1,0 +1,1 @@
+Prefer a full commit hash over a branch or tag with the same name when resolving git revisions.

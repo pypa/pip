@@ -473,3 +473,26 @@ def test_git_has_commit(script: PipTestEnvironment) -> None:
 
     assert Git.has_commit(repo_dir, sha)
     assert not Git.has_commit(repo_dir, "0" * 40)
+
+
+def test_resolve_commit_hash_not_shadowed_by_branch(
+    script: PipTestEnvironment, tmp_path: pathlib.Path
+) -> None:
+    repo_path = tmp_path / "repo"
+    clone_path = tmp_path / "clone"
+    repo_path.mkdir()
+    script.run("git", "init", "-b", "main", cwd=str(repo_path))
+
+    good_commit = do_commit(script, str(repo_path))
+    evil_commit = do_commit(script, str(repo_path))
+    script.run("git", "branch", good_commit, evil_commit, cwd=str(repo_path))
+
+    rev_options = Git.make_rev_options(good_commit)
+    Git().fetch_new(
+        str(clone_path),
+        HiddenText(repo_path.as_uri(), redacted="*"),
+        rev_options,
+        verbosity=0,
+    )
+
+    assert Git.get_revision(str(clone_path)) == good_commit

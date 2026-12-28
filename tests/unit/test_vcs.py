@@ -254,6 +254,23 @@ def test_git_get_src_requirements(
 
 
 @mock.patch("pip._internal.vcs.git.Git.get_revision_sha")
+@mock.patch("pip._internal.vcs.git.Git.has_commit", return_value=True)
+def test_git_resolve_revision_prefers_commit_hash(
+    has_commit_mock: mock.Mock, get_sha_mock: mock.Mock
+) -> None:
+    sha = "a" * 40
+    get_sha_mock.return_value = ("b" * 40, True)
+    url = HiddenText("git+https://git.example.com", redacted="*")
+    rev_options = Git.make_rev_options(sha)
+
+    new_options = Git.resolve_revision(".", url, rev_options)
+    assert new_options.rev == sha
+    assert new_options.branch_name is None
+    has_commit_mock.assert_called_once_with(".", sha)
+    get_sha_mock.assert_not_called()
+
+
+@mock.patch("pip._internal.vcs.git.Git.get_revision_sha")
 def test_git_resolve_revision_rev_exists(get_sha_mock: mock.Mock) -> None:
     get_sha_mock.return_value = ("123456", False)
     url = HiddenText("git+https://git.example.com", redacted="*")
