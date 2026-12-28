@@ -193,3 +193,36 @@ def test_new_resolver_no_versions_available_hint(script: PipTestEnvironment) -> 
         "matching distributions available for your environment:\n"
         "    incompatible-dep\n" in result.stdout
     ), str(result)
+
+
+def test_new_resolver_conflict_reports_installed_version_once(
+    script: PipTestEnvironment,
+) -> None:
+    create_basic_wheel_for_package(script, "base", "0.9")
+    create_basic_wheel_for_package(script, "base", "2.0")
+    for version in ["1.0", "1.1", "1.2", "1.3"]:
+        create_basic_wheel_for_package(script, "pkg", version, depends=["base<1.0"])
+
+    script.pip(
+        "install",
+        "--no-cache-dir",
+        "--no-index",
+        "--find-links",
+        script.scratch_path,
+        "pkg==1.3",
+    )
+
+    # base is pinned to a version no pkg accepts, so every candidate conflicts.
+    result = script.pip(
+        "install",
+        "--no-cache-dir",
+        "--no-index",
+        "--find-links",
+        script.scratch_path,
+        "--upgrade",
+        "pkg",
+        "base==2.0",
+        expect_error=True,
+    )
+
+    assert result.stdout.count("pkg 1.3 depends on base<1.0") == 1, str(result)
