@@ -7,6 +7,7 @@ import email.message
 import logging
 import mimetypes
 import os
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -39,6 +40,43 @@ from pip._internal.network.utils import HEADERS, raise_for_status, response_chun
 from pip._internal.utils.misc import format_size, redact_auth_from_url, splitext
 
 logger = logging.getLogger(__name__)
+_CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
+
+
+def _validate_resume_response(
+    download: _FileDownload, first_resp: Response, resume_resp: Response
+) -> None:
+    """Validate that a 206 resume response matches the original representation."""
+    first_etag = first_resp.headers.get("etag")
+    resume_etag = resume_resp.headers.get("etag")
+    if first_etag and resume_etag and resume_etag != first_etag:
+        raise IncompleteDownloadError(download)
+
+    first_last_modified = first_resp.headers.get("last-modified")
+    resume_last_modified = resume_resp.headers.get("last-modified")
+    if (
+        first_last_modified
+        and resume_last_modified
+        and resume_last_modified != first_last_modified
+    ):
+        raise IncompleteDownloadError(download)
+
+    content_range = resume_resp.headers.get("Content-Range")
+    if content_range is not None:
+        match = _CONTENT_RANGE_RE.match(content_range.strip())
+        if match is None:
+            raise IncompleteDownloadError(download)
+        start = int(match.group(1))
+        end = int(match.group(2))
+        total_str = match.group(3)
+        total = None if total_str == "*" else int(total_str)
+        if (
+            start != download.bytes_received
+            or end < start
+            or (total is not None and total != download.size)
+            or (download.size is not None and end >= download.size)
+        ):
+            raise IncompleteDownloadError(download)
 
 
 def _get_http_response_size(resp: Response) -> int | None:
@@ -270,15 +308,14 @@ class Downloader:
                     download.size = _get_http_response_size(resume_resp)
                     first_resp = resume_resp
                 else:
-                    # If the resume request starts at the wrong location, fail
-                    # outright since the server is misbehaving.
-                    content_range = resume_resp.headers.get("Content-Range", "")
-                    resumed_at = content_range.lower().partition("bytes ")[2]
-                    resumed_at = resumed_at.partition("-")[0]
-                    if resumed_at and resumed_at != str(download.bytes_received):
-                        raise IncompleteDownloadError(download)
+                    _validate_resume_response(download, first_resp, resume_resp)
 
                 self._process_response(download, resume_resp)
+                if (
+                    download.size is not None
+                    and download.bytes_received > download.size
+                ):
+                    raise IncompleteDownloadError(download)
             except (
                 ConnectionFailedError,
                 ConnectionTimeoutError,

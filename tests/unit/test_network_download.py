@@ -694,3 +694,132 @@ def test_resumed_download_caching(tmpdir: Path) -> None:
         cache_files = list(cache_dir.rglob("*"))
         # Should have cache files (both metadata and body files)
         assert len([f for f in cache_files if f.is_file()]) == 2
+
+
+@pytest.mark.parametrize(
+    "first_headers, resume_headers",
+    [
+        (
+            {"content-length": "36", "etag": '"v1"'},
+            {"content-length": "12", "etag": '"v2"'},
+        ),
+        (
+            {"content-length": "36", "last-modified": "Wed, 21 Oct 2015 07:28:00 GMT"},
+            {"content-length": "12", "last-modified": "Wed, 21 Oct 2015 07:30:00 GMT"},
+        ),
+    ],
+)
+def test_downloader_rejects_mismatched_resume_validators(
+    first_headers: dict[str, str],
+    resume_headers: dict[str, str],
+    tmpdir: Path,
+) -> None:
+    body = b"0cfa7e9d-1868-4dd7-9fb3-f2561d5dfd89"
+    session = PipSession(resume_retries=5)
+    link = Link("http://example.com/foo.tgz")
+    downloader = Downloader(session, "on")
+
+    first = MockResponse(body[:24])
+    first.headers.update(first_headers)
+    first.status_code = 200
+
+    resumed = MockResponse(body[24:])
+    resumed.headers.update(resume_headers)
+    resumed.status_code = 206
+
+    with (
+        patch.object(Downloader, "_http_get", MagicMock(side_effect=[first, resumed])),
+        pytest.raises(IncompleteDownloadError),
+    ):
+        downloader(link, str(tmpdir))
+
+    assert not (tmpdir / "foo.tgz").exists()
+
+
+@pytest.mark.parametrize(
+    "content_range",
+    [
+        "bytes 24-35/999",
+        "bytes 24-40/36",
+        "bytes 24-20/36",
+        "bytes */36",
+        "invalid",
+    ],
+)
+def test_downloader_rejects_invalid_resume_content_range(
+    content_range: str, tmpdir: Path
+) -> None:
+    body = b"0cfa7e9d-1868-4dd7-9fb3-f2561d5dfd89"
+    session = PipSession(resume_retries=5)
+    link = Link("http://example.com/foo.tgz")
+    downloader = Downloader(session, "on")
+
+    first = MockResponse(body[:24])
+    first.headers.update({"content-length": "36"})
+    first.status_code = 200
+
+    resumed = MockResponse(body[24:])
+    resumed.headers.update({"content-length": "12", "content-range": content_range})
+    resumed.status_code = 206
+
+    with (
+        patch.object(Downloader, "_http_get", MagicMock(side_effect=[first, resumed])),
+        pytest.raises(IncompleteDownloadError),
+    ):
+        downloader(link, str(tmpdir))
+
+    assert not (tmpdir / "foo.tgz").exists()
+
+
+def test_downloader_rejects_resume_body_overshoot(tmpdir: Path) -> None:
+    body = b"0cfa7e9d-1868-4dd7-9fb3-f2561d5dfd89"
+    session = PipSession(resume_retries=5)
+    link = Link("http://example.com/foo.tgz")
+    downloader = Downloader(session, "on")
+
+    first = MockResponse(body[:24])
+    first.headers.update({"content-length": "36"})
+    first.status_code = 200
+
+    overshoot = MockResponse(body[24:] + b"EXTRA123")
+    overshoot.headers.update({"content-length": "20"})
+    overshoot.status_code = 206
+
+    with (
+        patch.object(
+            Downloader, "_http_get", MagicMock(side_effect=[first, overshoot])
+        ),
+        pytest.raises(IncompleteDownloadError),
+    ):
+        downloader(link, str(tmpdir))
+
+    assert not (tmpdir / "foo.tgz").exists()
+
+
+def test_downloader_accepts_valid_resume_with_validators_and_content_range(
+    tmpdir: Path,
+) -> None:
+    body = b"0cfa7e9d-1868-4dd7-9fb3-f2561d5dfd89"
+    session = PipSession(resume_retries=5)
+    link = Link("http://example.com/foo.tgz")
+    downloader = Downloader(session, "on")
+
+    first = MockResponse(body[:24])
+    first.headers.update({"content-length": "36", "etag": '"v1"'})
+    first.status_code = 200
+
+    resumed = MockResponse(body[24:])
+    resumed.headers.update(
+        {
+            "content-length": "12",
+            "etag": '"v1"',
+            "content-range": "bytes 24-35/36",
+        }
+    )
+    resumed.status_code = 206
+
+    with patch.object(Downloader, "_http_get", MagicMock(side_effect=[first, resumed])):
+        filepath, _ = downloader(link, str(tmpdir))
+
+    with open(filepath, "rb") as f:
+        assert f.read() == body

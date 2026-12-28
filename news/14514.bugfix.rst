@@ -1,0 +1,1 @@
+Validate ``ETag``, ``Last-Modified``, ``Content-Range``, and response size bounds when resuming interrupted HTTP downloads.
