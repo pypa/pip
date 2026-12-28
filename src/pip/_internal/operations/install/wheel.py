@@ -410,6 +410,31 @@ class MissingCallableSuffix(InstallationError):
         )
 
 
+_WINDOWS_RESERVED_SCRIPT_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+
+
+def _is_windows_reserved_script_name(name: str) -> bool:
+    """Return whether a script name targets a Windows device or ADS.
+
+    Windows resolves reserved device names (e.g. ``CON``, ``NUL`` and
+    ``COM1``) in every directory and with any extension, and treats a
+    colon as an alternate data stream separator (e.g. ``foo:bar``).
+    Neither can be a regular script file, so reject them on all
+    platforms for consistent wheel validation.
+    """
+    if ":" in name:
+        return True
+    for component in re.split(r"[/\\]", name):
+        stem = component.rstrip(" .").split(".", 1)[0].upper()
+        if stem in _WINDOWS_RESERVED_SCRIPT_NAMES:
+            return True
+    return False
+
+
 def _raise_for_invalid_entrypoint(specification: str, scripts_dir: str) -> None:
     entry = get_export_entry(specification)
     if entry is None:
@@ -421,6 +446,12 @@ def _raise_for_invalid_entrypoint(specification: str, scripts_dir: str) -> None:
     # distlib joins the entry point name onto the scripts directory, so a name
     # with path separators or ``..`` components can resolve elsewhere. The script
     # must resolve to a path strictly inside the scripts directory.
+    if _is_windows_reserved_script_name(entry.name):
+        raise InstallationError(
+            f"Invalid script entry point name {entry.name!r}: the name "
+            "is a reserved Windows device name or contains an alternate "
+            "data stream separator."
+        )
     dest = os.path.join(scripts_dir, entry.name)
     resolves_to_scripts_dir = os.path.abspath(dest) == os.path.abspath(scripts_dir)
     if resolves_to_scripts_dir or not is_within_directory(scripts_dir, dest):
