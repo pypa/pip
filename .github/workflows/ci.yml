@@ -29,14 +29,17 @@ jobs:
   docs:
     name: docs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
+          cache: pip
       - run: python -m pip install .
       - run: python -m pip install nox
       - run: python -m nox -s docs
@@ -73,6 +76,7 @@ jobs:
   packaging:
     name: packaging / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -81,9 +85,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
+          cache: pip
       - name: Set up git credentials
         run: |
           git config --global user.email "pypa-dev@googlegroups.com"
@@ -98,6 +104,7 @@ jobs:
   vendoring:
     name: vendoring
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     needs: [determine-changes]
     if: >-
@@ -108,9 +115,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
+          cache: pip
 
       - run: python -m pip install .
       - run: python -m pip install nox
@@ -120,6 +129,7 @@ jobs:
   tests-unix:
     name: tests / ${{ matrix.python.version || matrix.python }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
 
     needs: [determine-changes]
     if: >-
@@ -156,10 +166,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python.version || matrix.python }}
           allow-prereleases: true
+          cache: pip
 
       - name: Set PYTHON_GIL
         if: endsWith(matrix.python.version || matrix.python, 't')
@@ -200,6 +212,7 @@ jobs:
   tests-windows:
     name: tests / ${{ matrix.python }} / ${{ matrix.os }} / ${{ matrix.group }}
     runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 45
 
     needs: [determine-changes]
     if: >-
@@ -235,10 +248,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
+          cache: pip
 
       - name: Set PYTHON_GIL
         if: endsWith(matrix.python, 't')
@@ -275,6 +290,7 @@ jobs:
   tests-zipapp:
     name: tests / zipapp
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     needs: [determine-changes]
     if: >-
@@ -285,9 +301,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+          cache: pip
 
       - name: Install Ubuntu dependencies
         run: |
@@ -308,6 +326,7 @@ jobs:
 
   check:  # This job does nothing and is only used for the branch protection
     if: always()
+    timeout-minutes: 5
 
     needs:
       - determine-changes
