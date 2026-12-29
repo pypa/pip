@@ -52,7 +52,7 @@ def main() -> int:
         assert install._ACTIVE_INSTALLATIONS
         handlers.append(ShutdownImportHandler())
 
-        # Capture the hook after the command has installed Rich's renderer.
+        # Capture the hook after the command has set the debug exception hook.
         previous_hook = sys.excepthook
 
         def excepthook(

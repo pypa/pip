@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from pip._vendor.rich.markup import escape
-from pip._vendor.rich.text import Text
-
+from pip._internal.cli.terminal import StyledText, escape
 from pip._internal.exceptions._base import DiagnosticPipError, PipError
 
 if TYPE_CHECKING:
@@ -77,11 +75,13 @@ class ConnectionFailedError(DiagnosticPipError):
                     )
 
         super().__init__(
-            message=(
-                f"Failed to connect to [magenta]{escape(host)}[/] while fetching "
-                f"{escape(url)}"
+            message=StyledText.from_parts(
+                "Failed to connect to ",
+                (host, "magenta"),
+                " while fetching ",
+                (url, "url"),
             ),
-            context=Text(details),
+            context=StyledText(details),
             hint_stmt=(
                 "Are you connected to the Internet? If so, check whether your system "
                 f"can connect to [magenta]{escape(host)}[/] before trying again. "
@@ -101,13 +101,13 @@ class ConnectionTimeoutError(DiagnosticPipError):
         kind: Literal["connect", "read"],
         timeout: float,
     ) -> None:
-        context = Text.assemble(
+        context = StyledText.from_parts(
             (host, "magenta"), f" didn't respond within {timeout} seconds"
         )
         if kind == "connect":
             context.append(" (while establishing a connection)")
         super().__init__(
-            message=f"Unable to fetch {escape(url)}",
+            message=StyledText.from_parts("Unable to fetch ", (url, "url")),
             context=context,
             hint_stmt=(
                 "This is probably a temporary issue with the remote server or the "
@@ -123,7 +123,9 @@ class SSLMissingError(DiagnosticPipError):
 
     def __init__(self, url: str) -> None:
         super().__init__(
-            message=f"Failed to establish a secure connection for {escape(url)}",
+            message=StyledText.from_parts(
+                "Failed to establish a secure connection for ", (url, "url")
+            ),
             context="The 'ssl' module is unavailable but required for HTTPS URLs",
             hint_stmt=None,
         )
@@ -133,12 +135,16 @@ class SSLVerificationError(DiagnosticPipError):
     reference = "ssl-verification-failed"
 
     def __init__(self, url: str, host: str, error: urllib3.exceptions.SSLError) -> None:
-        message = (
-            "Failed to establish a secure connection to "
-            f"[magenta]{escape(host)}[/] while fetching {escape(url)}"
+        message = StyledText.from_parts(
+            "Failed to establish a secure connection to ",
+            (host, "magenta"),
+            " while fetching ",
+            (url, "url"),
         )
         hint = "You may need to use --cert or check your proxy/firewall configuration"
-        super().__init__(message=message, context=Text(str(error)), hint_stmt=hint)
+        super().__init__(
+            message=message, context=StyledText(str(error)), hint_stmt=hint
+        )
 
 
 class ProxyConnectionError(DiagnosticPipError):
@@ -148,11 +154,13 @@ class ProxyConnectionError(DiagnosticPipError):
         self, url: str, proxy: str, error: urllib3.exceptions.ProxyError
     ) -> None:
         super().__init__(
-            message=(
-                "Failed to connect to proxy "
-                f"[magenta]{escape(proxy)}[/] while fetching {escape(url)}"
+            message=StyledText.from_parts(
+                "Failed to connect to proxy ",
+                (proxy, "url"),
+                " while fetching ",
+                (url, "url"),
             ),
-            context=Text(str(error)),
+            context=StyledText(str(error)),
             hint_stmt="This is likely a proxy configuration issue.",
         )
 
@@ -178,14 +186,14 @@ class IncompleteDownloadError(DiagnosticPipError):
             # Download retrying is not enabled.
             retry_status = ""
             hint = "Consider using --resume-retries to enable download resumption."
-        message = Text(
+        message = StyledText(
             f"Download failed {retry_status}because not enough bytes "
             f"were received ({download_status})"
         )
 
         super().__init__(
             message=message,
-            context=f"URL: {download.link.redacted_url}",
+            context=StyledText.from_parts("URL: ", (download.link.redacted_url, "url")),
             hint_stmt=hint,
             note_stmt="This is an issue with network connectivity, not pip.",
         )
