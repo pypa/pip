@@ -10,6 +10,7 @@ import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
+from io import BytesIO
 from typing import BinaryIO
 
 from pip._vendor.requests import PreparedRequest
@@ -206,17 +207,14 @@ class Downloader:
     def __call__(self, link: Link, location: str) -> tuple[str, str]:
         """Download a link and save it under location."""
         resp = self._http_get(link)
-        download_size = _get_http_response_size(resp)
 
         filepath = join_within_directory(
             location, _get_http_response_filename(resp, link)
         )
+        # A resumed download reads the completed stream back into the cache.
         try:
-            with open(filepath, "wb") as content_file:
-                download = _FileDownload(link, content_file, download_size)
-                self._process_response(download, resp)
-                if download.is_incomplete():
-                    self._attempt_resumes_or_redownloads(download, resp)
+            with open(filepath, "w+b") as content_file:
+                self._write_response(link, resp, content_file)
         except IncompleteDownloadError:
             with contextlib.suppress(OSError):
                 os.remove(filepath)
@@ -224,6 +222,18 @@ class Downloader:
 
         content_type = resp.headers.get("Content-Type", "")
         return filepath, content_type
+
+    def download_bytes(self, link: Link) -> bytes:
+        """Return the downloaded bytes in memory."""
+        with BytesIO() as buffer:
+            self._write_response(link, self._http_get(link), buffer)
+            return buffer.getvalue()
+
+    def _write_response(self, link: Link, resp: Response, output: BinaryIO) -> None:
+        download = _FileDownload(link, output, _get_http_response_size(resp))
+        self._process_response(download, resp)
+        if download.is_incomplete():
+            self._attempt_resumes_or_redownloads(download, resp)
 
     def _process_response(self, download: _FileDownload, resp: Response) -> None:
         """Download and save chunks from a response."""
@@ -356,9 +366,8 @@ class Downloader:
             synthetic_request, synthetic_response, b""
         )
         adapter.cache.set(cache_url, metadata_blob)
-        download.output_file.flush()
-        with open(download.output_file.name, "rb") as f:
-            adapter.cache.set_body_from_io(cache_url, f)
+        download.output_file.seek(0)
+        adapter.cache.set_body_from_io(cache_url, download.output_file)
 
         logger.debug(
             "Cached resumed download as complete response for future use: %s", url
