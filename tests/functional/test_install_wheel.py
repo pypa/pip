@@ -5,6 +5,8 @@ import os
 import platform
 import shutil
 import sysconfig
+from importlib.machinery import SourcelessFileLoader
+from importlib.util import cache_from_source
 from pathlib import Path
 from typing import Any
 
@@ -629,6 +631,19 @@ def test_wheel_compiles_pyc(
         *script.site_packages_path.glob("simpledist/__pycache__/__init__*.pyc"),
     ]
     assert any(exists)
+
+
+def test_wheel_bytecode_uses_installed_path(script: PipTestEnvironment) -> None:
+    """The build directory must not leak into the compiled code (issue #7808)."""
+    wheel = make_wheel_with_file("example", "1.0").save_to_dir(script.scratch_path)
+    script.pip("install", "--no-index", "--compile", wheel)
+
+    source = script.site_packages_path / "example" / "__init__.py"
+    # Loading from source would rewrite co_filename and hide a temporary path.
+    loader = SourcelessFileLoader("example", cache_from_source(str(source)))
+    code = loader.get_code("example")
+    assert code is not None
+    assert Path(code.co_filename) == source
 
 
 def test_wheel_no_compiles_pyc(
