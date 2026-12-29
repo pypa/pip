@@ -138,7 +138,15 @@ def unzip_file(filename: str, location: str, flatten: bool = True) -> None:
                 fn = split_leading_dir(name)[1]
             fn = os.path.join(location, fn)
             dir = os.path.dirname(fn)
-            if not is_within_directory(location, fn):
+            # The plain check rejects textual ".." escapes; resolving
+            # symlinks also catches a member redirected outside the
+            # destination by a symlink already present there, matching
+            # the tar fallback in _untar_without_filter. A destination
+            # root that is itself a symlink still passes, as both sides
+            # are resolved.
+            if not is_within_directory(location, fn) or not is_within_directory(
+                location, fn, resolve_symlinks=True
+            ):
                 message = (
                     "The zip file ({}) has a file ({}) trying to install "
                     "outside target directory ({})"

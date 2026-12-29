@@ -191,6 +191,55 @@ class TestUnpackArchives:
         test_zip = self.make_zip_file("test_zip.zip", files)
         unzip_file(test_zip, self.tempdir)
 
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="symlink creation may not be permitted"
+    )
+    def test_unpack_zip_file_symlink_escape(self) -> None:
+        """Reject a zip member whose destination is a symlink to outside."""
+        outside = os.path.join(self.tempdir, "outside.txt")
+        with open(outside, "w") as f:
+            f.write("original")
+        dest = os.path.join(self.tempdir, "dest")
+        os.mkdir(dest)
+        os.symlink(outside, os.path.join(dest, "evil.txt"))
+        test_zip = self.make_zip_file("test_zip.zip", ["keep.txt", "evil.txt"])
+        with pytest.raises(InstallationError) as e:
+            unzip_file(test_zip, dest)
+        assert "trying to install outside target directory" in str(e.value)
+        with open(outside) as f:
+            assert f.read() == "original"
+
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="symlink creation may not be permitted"
+    )
+    def test_unpack_zip_dir_symlink_escape(self) -> None:
+        """Reject a zip member written through a symlinked directory."""
+        outside_dir = os.path.join(self.tempdir, "outside")
+        os.mkdir(outside_dir)
+        dest = os.path.join(self.tempdir, "dest")
+        os.mkdir(dest)
+        os.symlink(outside_dir, os.path.join(dest, "link"))
+        test_zip = self.make_zip_file(
+            "test_zip.zip", ["keep.txt", os.path.join("link", "evil.txt")]
+        )
+        with pytest.raises(InstallationError) as e:
+            unzip_file(test_zip, dest)
+        assert "trying to install outside target directory" in str(e.value)
+        assert not os.path.exists(os.path.join(outside_dir, "evil.txt"))
+
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="symlink creation may not be permitted"
+    )
+    def test_unpack_zip_symlinked_destination_root(self) -> None:
+        """A destination root that is itself a symlink still extracts."""
+        real_dest = os.path.join(self.tempdir, "real_dest")
+        os.mkdir(real_dest)
+        dest = os.path.join(self.tempdir, "dest_link")
+        os.symlink(real_dest, dest)
+        test_zip = self.make_zip_file("test_zip.zip", ["keep.txt", "file.txt"])
+        unzip_file(test_zip, dest)
+        assert os.path.exists(os.path.join(real_dest, "file.txt"))
+
     def test_unpack_tar_failure(self) -> None:
         """
         Test unpacking a *.tar with file containing .. path
