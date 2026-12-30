@@ -6,7 +6,7 @@ import pytest
 
 from pip._vendor.cachecontrol.caches import FileCache
 
-from pip._internal.network.cache import SafeFileCache
+from pip._internal.network.cache import SafeFileCache, wheel_download
 
 from tests.lib.filesystem import chmod
 
@@ -113,3 +113,26 @@ class TestSafeFileCache:
             cache = SafeFileCache(os.fspath(cache_tmpdir))
             cache.set(key, b"bar")
         assert (os.stat(cache._get_cache_path(key)).st_mode & 0o777) == 0o600
+
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_ignore_only_failed_wheel(
+    cache_tmpdir: Path, tmp_path: Path, replaced: bool
+) -> None:
+    cache = SafeFileCache(os.fspath(cache_tmpdir))
+    failed = tmp_path / "failed.whl"
+    failed.write_bytes(b"broken")
+    cache.set("key", b"metadata")
+    cache.set_body("key", b"intact" if replaced else b"broken")
+    cache.mark_bad_wheel("key", os.fspath(failed))
+    # The same resource can still serve a non-wheel request.
+    assert cache.get("key") == b"metadata"
+    token = wheel_download.set(True)
+    try:
+        assert cache.get("key") == (b"metadata" if replaced else None)
+        if not replaced:
+            cache.set_body("key", b"intact")
+        assert cache.get("key") == b"metadata"
+    finally:
+        wheel_download.reset(token)
+    assert failed.read_bytes() == b"broken"

@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from zipfile import BadZipFile
 
 from pip._vendor.packaging.requirements import InvalidRequirement, Requirement
 from pip._vendor.packaging.utils import canonicalize_name
@@ -23,6 +24,7 @@ from pip._internal.exceptions import (
     HashMismatch,
     HashUnpinned,
     InstallationError,
+    InvalidWheel,
     MetadataInconsistent,
     MetadataInvalid,
     NetworkConnectionError,
@@ -767,14 +769,19 @@ class RequirementPreparer:
         if local_file:
             req.local_file_path = local_file.path
 
-        dist = _get_prepared_distribution(
-            req,
-            self.build_tracker,
-            self.build_env_installer,
-            self.build_isolation,
-            self.check_build_deps,
-            self.allow_editables,
-        )
+        try:
+            dist = _get_prepared_distribution(
+                req,
+                self.build_tracker,
+                self.build_env_installer,
+                self.build_isolation,
+                self.check_build_deps,
+                self.allow_editables,
+            )
+        except InvalidWheel as exc:
+            if isinstance(exc.__cause__, BadZipFile):
+                self._download.invalidate_cache(exc.location)
+            raise
         _check_linked_requirement_metadata(req, dist)
 
         # If a PEP 658 .metadata file was used, check that fields relevant for
