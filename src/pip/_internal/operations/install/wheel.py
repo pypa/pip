@@ -42,6 +42,7 @@ from pip._internal.metadata import (
 )
 from pip._internal.models.direct_url import DIRECT_URL_METADATA_NAME, DirectUrl
 from pip._internal.models.scheme import SCHEME_KEYS, Scheme
+from pip._internal.utils.compat import WINDOWS
 from pip._internal.utils.filesystem import adjacent_tmp_file, replace
 from pip._internal.utils.misc import StreamWrapper, ensure_dir, hash_file, partition
 from pip._internal.utils.unpacking import (
@@ -121,11 +122,34 @@ def get_entrypoints(dist: BaseDistribution) -> tuple[dict[str, str], dict[str, s
     return console_scripts, gui_scripts
 
 
+def _shadowed_script_warning(script: Path, path_entries: list[str]) -> str | None:
+    # Console launchers on Windows are normally invoked without the .exe
+    # suffix. Let which() apply PATHEXT, including for names like pip3.12.
+    command = script.name
+    if WINDOWS:
+        pathext = os.environ.get("PATHEXT") or ".EXE"
+        if script.suffix.upper() in pathext.upper().split(os.pathsep):
+            command = script.stem
+    try:
+        other = shutil.which(command)
+        if other is None:
+            return None
+        # Windows may implicitly search the working directory before PATH.
+        if WINDOWS and os.path.dirname(other) == os.curdir and "." not in path_entries:
+            return None
+        if script.samefile(other):
+            return None
+    except OSError:
+        # A file may have disappeared or become inaccessible during lookup.
+        return None
+    return (
+        f"'{other}' appears before the installed script '{script}' on PATH. "
+        "To use the installed script, run it by its full path or adjust PATH."
+    )
+
+
 def message_about_scripts_not_on_PATH(scripts: Sequence[str]) -> str | None:
-    """Determine if any scripts are not on PATH and format a warning.
-    Returns a warning message if one or more scripts are not on PATH,
-    otherwise None.
-    """
+    """Warn about scripts installed outside PATH or shadowed on PATH."""
     if not scripts:
         return None
 
@@ -137,16 +161,13 @@ def message_about_scripts_not_on_PATH(scripts: Sequence[str]) -> str | None:
         script_name = dest_path.name
         grouped_by_dir[parent_dir].add(script_name)
 
-    # If an executable sits with sys.executable, we don't warn for it.
-    #     This covers the case of venv invocations without activating the venv.
-    executable_dir = Path(sys.executable).parent.resolve()
     path_entries = os.environ.get("PATH", "").split(os.pathsep)
 
-    # We don't want to warn for directories that are on PATH.
+    # First identify directories missing from PATH.
     warn_for: dict[Path, set[str]] = {
         parent_dir: scripts
         for parent_dir, scripts in grouped_by_dir.items()
-        if parent_dir != executable_dir and str(parent_dir) not in path_entries
+        if str(parent_dir) not in path_entries
     }
 
     # Resolving PATH entries can be slow, so only do it for what's left.
@@ -157,11 +178,24 @@ def message_about_scripts_not_on_PATH(scripts: Sequence[str]) -> str | None:
             for parent_dir, scripts in warn_for.items()
             if parent_dir not in not_warn_dirs
         }
+    msg_lines = []
+    for parent_dir, names in grouped_by_dir.items():
+        if parent_dir in warn_for:
+            continue
+        for name in sorted(names):
+            warning = _shadowed_script_warning(parent_dir / name, path_entries)
+            if warning:
+                msg_lines.append(warning)
+
+    # Don't warn about an inactive virtual environment missing from PATH.
+    warn_for.pop(Path(sys.executable).parent.resolve(), None)
     if not warn_for:
-        return None
+        if not msg_lines:
+            return None
+        msg_lines.append("Use --no-warn-script-location to suppress this warning.")
+        return "\n".join(msg_lines)
 
     # Format a message
-    msg_lines = []
     for parent_dir, dir_scripts in warn_for.items():
         sorted_scripts: list[str] = sorted(dir_scripts)
         if len(sorted_scripts) == 1:
@@ -179,7 +213,7 @@ def message_about_scripts_not_on_PATH(scripts: Sequence[str]) -> str | None:
         "Consider adding {} to PATH or, if you prefer "
         "to suppress this warning, use --no-warn-script-location."
     )
-    if len(msg_lines) == 1:
+    if len(warn_for) == 1:
         msg_lines.append(last_line_fmt.format("this directory"))
     else:
         msg_lines.append(last_line_fmt.format("these directories"))
@@ -594,8 +628,8 @@ def _install_wheel(  # noqa: C901, PLR0915 function is too long
     :param wheel_zip: open ZipFile for wheel being installed
     :param scheme: Distutils scheme dictating the install directories
     :param pycompile: Whether to byte-compile installed Python files
-    :param warn_script_location: Whether to check that scripts are installed
-        into a directory on PATH
+    :param warn_script_location: Whether to warn about scripts missing from
+        or shadowed on PATH
     :param script_executable: Python executable to use for console scripts
     :raises UnsupportedWheel:
         * when the directory holds an unpacked wheel with incompatible

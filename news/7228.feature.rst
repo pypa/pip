@@ -1,0 +1,1 @@
+Warn when another executable on ``PATH`` takes precedence over a newly installed console script.
