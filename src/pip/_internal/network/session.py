@@ -445,6 +445,38 @@ class PipSession(requests.Session):
             # Mount wildcard ports for the same host.
             self.mount(build_url_from_netloc(host) + ":", self._trusted_host_adapter)
 
+    def get_adapter(self, url: str) -> BaseAdapter:
+        adapter = super().get_adapter(url)
+        if adapter is not self._trusted_host_adapter:
+            return adapter
+
+        # requests matches adapters by URL string prefix, so a URL whose
+        # userinfo starts with a trusted host and ":" (for example
+        # https://trusted.example:443@evil.example/) matches the wildcard-port
+        # mount prefix while its real host is evil.example. Re-check the real
+        # host and port with urllib3's parser (matching what requests connects
+        # to) and fall back to the scheme's default adapter on mismatch.
+        scheme = url.split(":", 1)[0].lower()
+        fallback = self.adapters["https://" if scheme == "https" else "http://"]
+        try:
+            parsed = urllib3.util.parse_url(url)
+        except urllib3.exceptions.LocationParseError:
+            return fallback
+
+        host = parsed.host
+        if host is None:
+            return fallback
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
+        host = host.lower()
+
+        for trusted_host, trusted_port in self.pip_trusted_origins:
+            if host == trusted_host and (
+                trusted_port is None or trusted_port == parsed.port
+            ):
+                return adapter
+        return fallback
+
     def iter_secure_origins(self) -> Generator[SecureOrigin, None, None]:
         yield from SECURE_ORIGINS
         for host, port in self.pip_trusted_origins:

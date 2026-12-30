@@ -190,6 +190,93 @@ class TestPipSession:
         assert hasattr(session.adapters["http://example.com/"], "cache")
         assert hasattr(session.adapters["https://example.com/"], "cache")
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://trusted.local:8443@evil.local/pkg",
+            "https://trusted.local:@evil.local/pkg",
+            "https://trusted.local:8443@evil.local:9443/pkg",
+            "https://trusted.local:443@evil.local\\@trusted.local/pkg",
+            "https://trusted.local:443%40evil.local/pkg",
+            "https://TRUSTED.LOCAL:8443@evil.local/pkg",
+            "HTTPS://trusted.local:8443@evil.local/pkg",
+            "https://[::1]:8443@evil.local/pkg",
+            "https://[::1]:@evil.local/pkg",
+        ],
+    )
+    def test_get_adapter_rejects_userinfo_spoofed_trusted_host(self, url: str) -> None:
+        session = PipSession(trusted_hosts=["trusted.local", "[::1]"])
+        adapter = session.get_adapter(url)
+        assert adapter is not session._trusted_host_adapter
+        assert adapter is session.adapters["https://"]
+
+    def test_get_adapter_rejects_http_userinfo_spoofed_cached_trusted_host(
+        self, tmp_path: Path
+    ) -> None:
+        session = PipSession(
+            cache=os.fspath(tmp_path / "test-cache"),
+            trusted_hosts=["trusted.local"],
+        )
+        adapter = session.get_adapter("http://trusted.local:8080@evil.local/pkg")
+        assert adapter is not session._trusted_host_adapter
+        assert adapter is session.adapters["http://"]
+        assert not hasattr(adapter, "cache")
+
+    @pytest.mark.parametrize(
+        "trusted_hosts, url, expect_trusted",
+        [
+            (["trusted.local"], "https://trusted.local/pkg", True),
+            (["trusted.local"], "https://trusted.local:8443/pkg", True),
+            (["trusted.local"], "https://TRUSTED.LOCAL/pkg", True),
+            (["trusted.local"], "https://TRUSTED.LOCAL:8443/pkg", True),
+            (["trusted.local"], "https://trusted.local:pass@trusted.local/pkg", True),
+            (["trusted.local"], "https://evil.local/pkg", False),
+            (["trusted.local"], "https://trusted.local.evil.local/pkg", False),
+            (["trusted.local:8443"], "https://trusted.local:8443/pkg", True),
+            (["trusted.local:8443"], "https://trusted.local/pkg", False),
+            (["trusted.local:8443"], "https://trusted.local:9443/pkg", False),
+            (
+                ["trusted.local:8443"],
+                "https://trusted.local:8443@evil.local/pkg",
+                False,
+            ),
+            (
+                ["trusted.local", "trusted.local:8443"],
+                "https://trusted.local:8443@evil.local/pkg",
+                False,
+            ),
+            (["[::1]"], "https://[::1]/pkg", True),
+            (["[::1]"], "https://[::1]:8443/pkg", True),
+            (["2001:DB8::1"], "https://[2001:db8::1]/pkg", True),
+            (["[2001:db8::1]:8443"], "https://[2001:DB8::1]:8443/pkg", True),
+            (["[2001:db8::1]:8443"], "https://[2001:db8::1]:9443/pkg", False),
+        ],
+    )
+    def test_get_adapter_trusted_host_matching(
+        self, trusted_hosts: list[str], url: str, expect_trusted: bool
+    ) -> None:
+        session = PipSession(trusted_hosts=trusted_hosts)
+        adapter = session.get_adapter(url)
+        if expect_trusted:
+            assert adapter is session._trusted_host_adapter
+        else:
+            assert adapter is session.adapters["https://"]
+
+    def test_get_adapter_userinfo_redirect_verifies_tls(
+        self, self_signed_server: Address
+    ) -> None:
+        session = PipSession(trusted_hosts=["trusted.local"])
+        resp = requests.Response()
+        resp.status_code = 302
+        resp.url = "https://trusted.local/simple/"
+        resp.headers["Location"] = (
+            f"https://trusted.local:443@"
+            f"{self_signed_server.host}:{self_signed_server.port}/"
+        )
+        resp.request = session.prepare_request(requests.Request("GET", resp.url))
+        with pytest.raises(requests.exceptions.SSLError):
+            list(session.resolve_redirects(resp, resp.request))
+
     def test_add_trusted_host(self) -> None:
         # Leave a gap to test how the ordering is affected.
         trusted_hosts = ["host1", "host3"]

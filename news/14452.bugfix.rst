@@ -1,0 +1,1 @@
+Ensure ``--trusted-host`` TLS verification exceptions are not applied to URLs whose userinfo string-matches a trusted host prefix (such as redirect targets like ``https://trusted.example:443@other.example/``).
