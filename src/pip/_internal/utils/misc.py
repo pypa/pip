@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import posixpath
+import re
 import shutil
 import stat
 import sys
@@ -561,6 +562,21 @@ def remove_auth_from_url(url: str) -> str:
 def redact_auth_from_url(url: str) -> str:
     """Replace the password in a given url with ****."""
     return _transform_url(url, _redact_netloc)[0]
+
+
+_URL_IN_TEXT_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/]+)")
+
+
+def redact_auth_from_text(text: str) -> str:
+    """Redact URL credentials embedded anywhere in free-form text.
+
+    Error messages may quote a whole requirements-file line, which can
+    contain an index or direct URL whose password came from an expanded
+    ``${ENV_VAR}``. ``redact_auth_from_url`` only handles a bare URL.
+    """
+    return _URL_IN_TEXT_RE.sub(
+        lambda match: match.group(1) + redact_netloc(match.group(2)), text
+    )
 
 
 def redact_auth_from_requirement(req: Requirement) -> str:
