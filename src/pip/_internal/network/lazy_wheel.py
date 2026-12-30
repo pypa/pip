@@ -4,9 +4,11 @@ from __future__ import annotations
 
 __all__ = ["HTTPRangeRequestUnsupported", "dist_from_wheel_url"]
 
+import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Generator
 from contextlib import contextmanager
+from http import HTTPStatus
 from tempfile import NamedTemporaryFile
 from typing import Any
 from zipfile import BadZipFile, ZipFile
@@ -17,6 +19,8 @@ from pip._vendor.requests.models import CONTENT_CHUNK_SIZE, Response
 from pip._internal.metadata import BaseDistribution, MemoryWheel, get_wheel_distribution
 from pip._internal.network.session import PipSession
 from pip._internal.network.utils import HEADERS, raise_for_status, response_chunks
+
+_CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+|\*)$")
 
 
 class HTTPRangeRequestUnsupported(Exception):
@@ -57,14 +61,21 @@ class LazyZipOverHTTP:
         head = session.head(url, headers=HEADERS)
         raise_for_status(head)
         assert head.status_code == 200
+        if "bytes" not in head.headers.get("Accept-Ranges", "none").lower():
+            raise HTTPRangeRequestUnsupported("range request is not supported")
+        raw_length = head.headers.get("Content-Length")
+        try:
+            length = int(raw_length) if raw_length is not None else -1
+        except ValueError:
+            length = -1
+        if length <= 0:
+            raise HTTPRangeRequestUnsupported("invalid Content-Length for range request")
         self._session, self._url, self._chunk_size = session, url, chunk_size
-        self._length = int(head.headers["Content-Length"])
+        self._length = length
         self._file = NamedTemporaryFile()
         self.truncate(self._length)
         self._left: list[int] = []
         self._right: list[int] = []
-        if "bytes" not in head.headers.get("Accept-Ranges", "none"):
-            raise HTTPRangeRequestUnsupported("range request is not supported")
         self._check_zip()
 
     @property
@@ -202,6 +213,32 @@ class LazyZipOverHTTP:
             yield i, end
         self._left[left:right], self._right[left:right] = [start], [end]
 
+    def _validate_range_response(
+        self, response: Response, start: int, end: int
+    ) -> int:
+        if response.status_code != HTTPStatus.PARTIAL_CONTENT:
+            raise HTTPRangeRequestUnsupported(
+                f"expected 206 Partial Content, got {response.status_code}"
+            )
+        content_range = response.headers.get("Content-Range", "")
+        match = _CONTENT_RANGE_RE.match(content_range.strip())
+        if not match:
+            raise HTTPRangeRequestUnsupported(
+                f"invalid Content-Range header: {content_range!r}"
+            )
+        range_start = int(match.group(1))
+        range_end = int(match.group(2))
+        total = match.group(3)
+        if range_start != start or range_end < range_start or range_end > end:
+            raise HTTPRangeRequestUnsupported(
+                f"unexpected Content-Range {content_range!r} for bytes={start}-{end}"
+            )
+        if total != "*" and int(total) != self._length:
+            raise HTTPRangeRequestUnsupported(
+                f"Content-Range total {total} does not match Content-Length {self._length}"
+            )
+        return range_end - range_start + 1
+
     def _download(self, start: int, end: int) -> None:
         """Download bytes from start to end inclusively."""
         with self._stay():
@@ -210,6 +247,18 @@ class LazyZipOverHTTP:
             for start, end in self._merge(start, end, left, right):
                 response = self._stream_response(start, end)
                 response.raise_for_status()
+                expected_length = self._validate_range_response(response, start, end)
                 self.seek(start)
+                bytes_written = 0
                 for chunk in response_chunks(response, self._chunk_size):
+                    bytes_written += len(chunk)
+                    if bytes_written > expected_length:
+                        raise HTTPRangeRequestUnsupported(
+                            f"range response exceeded {expected_length} bytes"
+                        )
                     self._file.write(chunk)
+                if bytes_written != expected_length:
+                    raise HTTPRangeRequestUnsupported(
+                        f"incomplete range response: got {bytes_written} of "
+                        f"{expected_length} bytes"
+                    )
