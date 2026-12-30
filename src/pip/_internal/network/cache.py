@@ -6,6 +6,7 @@ import os
 import shutil
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, BinaryIO
 
@@ -18,7 +19,11 @@ from pip._internal.utils.filesystem import (
     copy_directory_permissions,
     replace,
 )
-from pip._internal.utils.misc import ensure_dir
+from pip._internal.utils.misc import ensure_dir, hash_file
+
+# Redirects may take a wheel and a source download to the same cache key.
+# A failed wheel says nothing about whether those bytes are a valid source.
+wheel_download = ContextVar("wheel_download", default=False)
 
 
 def is_from_cache(response: Response) -> bool:
@@ -71,11 +76,31 @@ class SafeFileCache(SeparateBodyBaseCache):
         # The cache entry is only valid if both metadata and body exist.
         metadata_path = self._get_cache_path(key)
         body_path = metadata_path + ".body"
-        if not (os.path.exists(metadata_path) and os.path.exists(body_path)):
+        if not os.path.exists(body_path):
             return None
         with suppressed_cache_errors():
             with open(metadata_path, "rb") as f:
-                return f.read()
+                metadata = f.read()
+
+            # Never delete a cache entry another process may have repaired.
+            # Compare contents only for a previously failed wheel.
+            marker = metadata_path + ".bad-wheel"
+            if wheel_download.get() and os.path.isfile(marker):
+                with suppressed_cache_errors():
+                    with open(marker, "rb") as f:
+                        failed = f.read(33)
+                    if len(failed) == 32 and failed == hash_file(body_path)[0].digest():
+                        return None
+                    os.remove(marker)
+            return metadata
+
+    def mark_bad_wheel(self, key: str, filepath: str) -> None:
+        """Record the SHA-256 of the downloaded copy that failed validation."""
+        path = self._get_cache_path(key)
+        with suppressed_cache_errors():
+            digest, _ = hash_file(filepath)
+            if os.path.isfile(path) and os.path.isfile(path + ".body"):
+                self._write(path + ".bad-wheel", digest.digest())
 
     def _write_to_file(self, path: str, writer_func: Callable[[BinaryIO], Any]) -> None:
         """Common file writing logic with proper permissions and atomic replacement."""
@@ -88,7 +113,10 @@ class SafeFileCache(SeparateBodyBaseCache):
                 # to enable multi-user cache use-cases.
                 copy_directory_permissions(self.directory, f)
 
-            replace(f.name, path)
+            try:
+                replace(f.name, path)
+            except OSError:
+                os.remove(f.name)
 
     def _write(self, path: str, data: bytes) -> None:
         self._write_to_file(path, lambda f: f.write(data))
@@ -108,6 +136,8 @@ class SafeFileCache(SeparateBodyBaseCache):
             os.remove(path)
         with suppressed_cache_errors():
             os.remove(path + ".body")
+        with suppressed_cache_errors():
+            os.remove(path + ".bad-wheel")
 
     def get_body(self, key: str) -> BinaryIO | None:
         # The cache entry is only valid if both metadata and body exist.

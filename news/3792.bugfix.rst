@@ -1,0 +1,1 @@
+Ignore a cached wheel on the next attempt if it could not be opened as a ZIP file.

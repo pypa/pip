@@ -33,7 +33,7 @@ from pip._internal.models.link import (
     as_path_component,
     join_within_directory,
 )
-from pip._internal.network.cache import SafeFileCache, is_from_cache
+from pip._internal.network.cache import SafeFileCache, is_from_cache, wheel_download
 from pip._internal.network.session import CacheControlAdapter, PipSession
 from pip._internal.network.utils import HEADERS, raise_for_status, response_chunks
 from pip._internal.utils.misc import format_size, redact_auth_from_url, splitext
@@ -190,6 +190,7 @@ class Downloader:
     ) -> None:
         self._session = session
         self._progress_bar = progress_bar
+        self._cached_urls: dict[str, str] = {}
         self._resume_retries = session.resume_retries
         assert (
             self._resume_retries >= 0
@@ -222,8 +223,27 @@ class Downloader:
                 os.remove(filepath)
             raise
 
+        # A batch can reuse a path. Track only files served entirely from cache,
+        # using the final URL in case the download was redirected.
+        if is_from_cache(resp) and not download.reattempts:
+            self._cached_urls[filepath] = resp.url
+        else:
+            self._cached_urls.pop(filepath, None)
+
         content_type = resp.headers.get("Content-Type", "")
         return filepath, content_type
+
+    def invalidate_cache(self, filepath: str) -> None:
+        """Mark a failed wheel only if it came entirely from the HTTP cache."""
+        url = self._cached_urls.pop(filepath, None)
+        if url is not None:
+            adapter = self._session.get_adapter(url)
+            if isinstance(adapter, CacheControlAdapter) and isinstance(
+                adapter.cache, SafeFileCache
+            ):
+                adapter.cache.mark_bad_wheel(
+                    adapter.controller.cache_url(url), filepath
+                )
 
     def _process_response(self, download: _FileDownload, resp: Response) -> None:
         """Download and save chunks from a response."""
@@ -380,6 +400,7 @@ class Downloader:
 
     def _http_get(self, link: Link, headers: Mapping[str, str] = HEADERS) -> Response:
         target_url = link.url_without_fragment
+        token = wheel_download.set(link.is_wheel)
         try:
             resp = self._session.get(target_url, headers=headers, stream=True)
             raise_for_status(resp)
@@ -389,4 +410,6 @@ class Downloader:
                 "HTTP error %s while getting %s", e.response.status_code, link
             )
             raise
+        finally:
+            wheel_download.reset(token)
         return resp

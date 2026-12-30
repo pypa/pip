@@ -15,6 +15,7 @@ from os.path import curdir, join, pardir
 from pathlib import Path
 
 import pytest
+from werkzeug.wrappers import Response
 
 from pip._internal.cache import SimpleWheelCache
 from pip._internal.cli.status_codes import ERROR, SUCCESS, UNKNOWN_ERROR
@@ -49,6 +50,47 @@ from tests.lib.server import (
 )
 from tests.lib.venv import VirtualEnvironment
 from tests.lib.wheel import make_wheel
+
+
+@pytest.mark.parametrize("content_length", [True, False])
+def test_install_corrupt_http_cached_wheel(
+    script: PipTestEnvironment, data: TestData, tmp_path: Path, content_length: bool
+) -> None:
+    wheel = data.packages / "simplewheel-1.0-py2.py3-none-any.whl"
+    payload = wheel.read_bytes()
+    server = make_mock_server()
+    response = Response([payload], headers={"Cache-Control": "max-age=3600"})
+    response.automatically_set_content_length = content_length
+    server.mock.return_value = response
+    cache = tmp_path / "cache"
+    args = [
+        "install",
+        "--no-index",
+        "--force-reinstall",
+        "--trusted-host",
+        server.host,
+        "--cache-dir",
+        str(cache),
+        f"http://{server.host}:{server.port}/{wheel.name}",
+    ]
+    with server_running(server):
+        script.pip(*args)
+        (body,) = (cache / "http-v2").rglob("*.body")
+        assert body.read_bytes() == payload
+        # Both kinds of corruption pass the download size check.
+        body.write_bytes(bytes(len(payload)) if content_length else payload[:100])
+
+        failed = script.pip(*args, expect_error=True)
+        assert "Using cached" in failed.stdout
+        assert "Wheel 'simplewheel'" in failed.stderr
+        assert "is invalid" in failed.stderr
+
+        recovered = script.pip(*args)
+        assert "Downloading" in recovered.stdout
+        assert body.read_bytes() == payload
+        assert "Using cached" in script.pip(*args).stdout
+
+    assert server.mock.call_count == 2
 
 
 def test_refresh_package_sends_cache_control_header(
