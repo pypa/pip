@@ -94,17 +94,16 @@ class CacheCommand(Command):
         if args:
             raise CommandError("Too many arguments")
 
-        num_http_files = len(self._find_http_files(options))
-        num_packages = len(self._find_wheels(options, "*"))
-
         http_cache_location = self._cache_dir(options, "http-v2")
         old_http_cache_location = self._cache_dir(options, "http")
         wheels_cache_location = self._cache_dir(options, "wheels")
-        http_cache_size = filesystem.format_size(
-            filesystem.directory_size(http_cache_location)
-            + filesystem.directory_size(old_http_cache_location)
+        http_size, http_count = filesystem.directory_size_and_count(http_cache_location)
+        old_size, old_count = filesystem.directory_size_and_count(
+            old_http_cache_location
         )
-        wheels_cache_size = filesystem.format_directory_size(wheels_cache_location)
+        wheels_size, num_packages = filesystem.directory_size_and_count(
+            wheels_cache_location, self._wheel_pattern("*")
+        )
 
         message = (
             textwrap.dedent("""
@@ -119,11 +118,11 @@ class CacheCommand(Command):
             .format(
                 http_cache_location=http_cache_location,
                 old_http_cache_location=old_http_cache_location,
-                http_cache_size=http_cache_size,
-                num_http_files=num_http_files,
+                http_cache_size=format_size(http_size + old_size),
+                num_http_files=http_count + old_count,
                 wheels_cache_location=wheels_cache_location,
                 package_count=num_packages,
-                wheels_cache_size=wheels_cache_size,
+                wheels_cache_size=format_size(wheels_size),
             )
             .strip()
         )
@@ -234,7 +233,9 @@ class CacheCommand(Command):
 
     def _find_wheels(self, options: Values, pattern: str) -> list[str]:
         wheel_dir = self._cache_dir(options, "wheels")
+        return filesystem.find_files(wheel_dir, self._wheel_pattern(pattern))
 
+    def _wheel_pattern(self, pattern: str) -> str:
         # The wheel filename format, as specified in PEP 427, is:
         #     {distribution}-{version}(-{build})?-{python}-{abi}-{platform}.whl
         #
@@ -251,6 +252,4 @@ class CacheCommand(Command):
         #   match the hyphen before the version, followed by anything else.
         #
         # PEP 427: https://www.python.org/dev/peps/pep-0427/
-        pattern = pattern + ("*.whl" if "-" in pattern else "-*.whl")
-
-        return filesystem.find_files(wheel_dir, pattern)
+        return pattern + ("*.whl" if "-" in pattern else "-*.whl")

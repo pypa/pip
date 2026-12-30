@@ -4,6 +4,7 @@ import re
 import shutil
 from collections.abc import Callable
 from glob import glob
+from pathlib import Path
 
 import pytest
 
@@ -210,6 +211,26 @@ def test_cache_info(
     assert f"Locally built wheels location: {wheel_cache_dir}" in result.stdout
     num_wheels = len(wheel_cache_files)
     assert f"Number of locally built wheels: {num_wheels}" in result.stdout
+
+
+def test_cache_info_counts_and_sizes(
+    script: PipTestEnvironment, cache_dir: str
+) -> None:
+    cache = Path(cache_dir)
+    for name in ("http", "http-v2", "wheels"):
+        (cache / name / "nested").mkdir(parents=True, exist_ok=True)
+    (cache / "http" / "nested" / "old").write_bytes(b"abc")
+    (cache / "http-v2" / "nested" / "new").write_bytes(b"de")
+    wheels = cache / "wheels" / "nested"
+    (wheels / "demo-1-py3-none-any.whl").write_bytes(b"wheel")
+    (wheels / "origin.json").write_bytes(b"{}")
+
+    result = script.pip("cache", "info")
+
+    assert "Number of HTTP files: 2" in result.stdout.splitlines()
+    assert "Package index page cache size: 5 bytes" in result.stdout.splitlines()
+    assert "Number of locally built wheels: 1" in result.stdout.splitlines()
+    assert "Locally built wheels size: 7 bytes" in result.stdout.splitlines()
 
 
 @pytest.mark.usefixtures("populate_wheel_cache")

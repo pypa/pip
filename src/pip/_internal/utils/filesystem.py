@@ -140,17 +140,17 @@ def format_file_size(path: str) -> str:
     return format_size(file_size(path))
 
 
-def directory_size(path: str) -> int | float:
+def directory_size_and_count(
+    path: str, pattern: str | None = None
+) -> tuple[float, int]:
+    """Sum the size of all files, counting only those matching the pattern."""
     size = 0.0
+    count = 0
     for root, _dirs, files in os.walk(path):
+        count += len(files) if pattern is None else len(fnmatch.filter(files, pattern))
         for filename in files:
-            file_path = os.path.join(root, filename)
-            size += file_size(file_path)
-    return size
-
-
-def format_directory_size(path: str) -> str:
-    return format_size(directory_size(path))
+            size += file_size(os.path.join(root, filename))
+    return size, count
 
 
 def copy_directory_permissions(directory: str, target_file: BinaryIO) -> None:
