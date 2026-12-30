@@ -43,6 +43,7 @@ from pip._internal.utils.misc import (
     normalize_version_info,
     parse_netloc,
     redact_auth_from_requirement,
+    redact_auth_from_text,
     redact_auth_from_url,
     redact_netloc,
     remove_auth_from_url,
@@ -784,6 +785,31 @@ def test_redact_auth_from_url(auth_url: str, expected_url: str) -> None:
 )
 def test_redact_auth_from_requirement(req: str, expected: str) -> None:
     assert redact_auth_from_requirement(Requirement(req)) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (
+            "--index-url https://user:pass@example.com/simple --bogus",
+            "--index-url https://user:****@example.com/simple --bogus",
+        ),
+        (
+            "pkg @ https://accesstoken@example.com/pkg.whl",
+            "pkg @ https://****@example.com/pkg.whl",
+        ),
+        (
+            "--index-url https://example.com/simple requests==2.0",
+            "--index-url https://example.com/simple requests==2.0",
+        ),
+        (
+            "-e git+https://user:pass@example.com/r.git#egg=x",
+            "-e git+https://user:****@example.com/r.git#egg=x",
+        ),
+    ],
+)
+def test_redact_auth_from_text(text: str, expected: str) -> None:
+    assert redact_auth_from_text(text) == expected
 
 
 class TestHiddenText:
