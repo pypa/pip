@@ -26,6 +26,7 @@ from pip._internal.exceptions import InstallationError, RequirementsFileParseErr
 from pip._internal.models.release_control import ReleaseControl
 from pip._internal.models.search_scope import SearchScope
 from pip._internal.utils.compat import get_locale_encoding
+from pip._internal.utils.misc import redact_auth_from_text
 
 if TYPE_CHECKING:
     from pip._internal.index.package_finder import PackageFinder
@@ -411,7 +412,7 @@ class RequirementsFileParser:
                 args_str, opts = self._line_parser(line)
             except OptionParsingError as e:
                 # add offending line
-                msg = f"Invalid requirement: {line}\n{e.msg}"
+                msg = redact_auth_from_text(f"Invalid requirement: {line}\n{e.msg}")
                 raise RequirementsFileParseError(msg)
 
             yield ParsedLine(
@@ -439,7 +440,9 @@ def get_line_parser(finder: PackageFinder | None) -> LineParser:
         try:
             options = shlex.split(options_str)
         except ValueError as e:
-            raise OptionParsingError(f"Could not split options: {options_str}") from e
+            raise OptionParsingError(
+                redact_auth_from_text(f"Could not split options: {options_str}")
+            ) from e
 
         opts, _ = parser.parse_args(options, defaults)
 
