@@ -1,0 +1,1 @@
+Report a clear error for malformed script entry points in wheels.

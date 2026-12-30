@@ -730,7 +730,16 @@ class TestInstallUnpackedWheel:
         assert os.path.basename(wheel_path) in exc_text
         assert "example" in exc_text
 
-    @pytest.mark.parametrize("entrypoint", ["hello = hello", "hello = hello:"])
+    @pytest.mark.parametrize(
+        "entrypoint",
+        [
+            "hello = hello",
+            "hello = hello:",
+            "boom = ../../escaped:main",
+            "boom = /etc/passwd",
+            "boom = a:b:c",
+        ],
+    )
     @pytest.mark.parametrize("entrypoint_type", ["console_scripts", "gui_scripts"])
     def test_invalid_entrypoints_fail(
         self, data: TestData, tmpdir: Path, entrypoint: str, entrypoint_type: str
