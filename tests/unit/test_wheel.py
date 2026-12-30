@@ -788,6 +788,80 @@ class TestMessageAboutScriptsNotOnPATH:
         retval = self._template(paths=["/a/b", "/c/d/bin"], scripts=[])
         assert retval is None
 
+    @pytest.fixture
+    def installed(self, tmp_path: Path) -> Path:
+        installed = tmp_path / "bin" / ("demo3.12.exe" if WINDOWS else "demo3.12")
+        installed.parent.mkdir()
+        installed.touch(mode=0o755)
+        return installed
+
+    def test_shadowed_script(self, tmp_path: Path, installed: Path) -> None:
+        other = tmp_path / installed.name
+        other.touch(mode=0o755)
+        paths = [str(tmp_path), str(installed.parent)]
+
+        warning = self._template(paths, [str(installed)])
+        assert warning is not None
+        assert str(installed) in warning
+        assert os.path.normcase(str(other)) in os.path.normcase(warning)
+        assert "--no-warn-script-location" in warning
+        assert self._template(paths[::-1], [str(installed)]) is None
+
+    def test_same_executable_earlier_on_PATH(
+        self, tmp_path: Path, installed: Path
+    ) -> None:
+        (tmp_path / installed.name).hardlink_to(installed)
+        paths = [str(tmp_path), str(installed.parent)]
+        assert self._template(paths, [str(installed)]) is None
+
+    def test_script_in_inactive_venv(
+        self, tmp_path: Path, installed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / installed.name).touch(mode=0o755)
+        monkeypatch.setattr(sys, "executable", str(installed.parent / "python"))
+        assert self._template([str(tmp_path)], [str(installed)]) is None
+
+    def test_missing_and_shadowed_scripts(
+        self, tmp_path: Path, installed: Path
+    ) -> None:
+        (tmp_path / installed.name).touch(mode=0o755)
+        missing = tmp_path / "elsewhere" / "tool"
+        paths = [str(tmp_path), str(installed.parent)]
+        warning = self._template(paths, [str(installed), str(missing)])
+        assert warning is not None
+        assert str(installed) in warning
+        assert f"tool is installed in '{missing.parent}'" in warning
+        assert "adding this directory" in warning
+        assert warning.count("--no-warn-script-location") == 1
+
+    def test_unavailable_script_during_lookup(
+        self, tmp_path: Path, installed: Path
+    ) -> None:
+        (tmp_path / installed.name).touch(mode=0o755)
+        installed.unlink()
+        paths = [str(tmp_path), str(installed.parent)]
+        assert self._template(paths, [str(installed)]) is None
+
+    @pytest.mark.skipif(not WINDOWS, reason="Windows may search the current directory")
+    def test_implicit_current_directory(
+        self, tmp_path: Path, installed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / installed.name).touch()
+        assert self._template([str(installed.parent)], [str(installed)]) is None
+
+    @pytest.mark.skipif(not WINDOWS, reason="PATHEXT is Windows-specific")
+    def test_shadowed_script_with_PATHEXT(
+        self, tmp_path: Path, installed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PATHEXT", ".CMD;.EXE")
+        (tmp_path / "demo3.12.cmd").touch()
+        paths = [str(tmp_path), str(installed.parent)]
+        warning = self._template(paths, [str(installed)])
+        assert warning is not None
+        assert "demo3.12.cmd" in warning.lower()
+        assert str(installed) in warning
+
     def test_single_script__single_dir_not_on_PATH(self) -> None:
         retval = self._template(paths=["/a/b", "/c/d/bin"], scripts=["/c/d/foo"])
         assert retval is not None
