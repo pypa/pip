@@ -29,6 +29,7 @@ from typing import (
 )
 from zipfile import ZipFile, ZipInfo
 
+from pip._vendor.distlib import DistlibException
 from pip._vendor.distlib.scripts import ScriptMaker
 from pip._vendor.distlib.util import FileOperator, get_export_entry
 from pip._vendor.packaging.utils import canonicalize_name
@@ -411,9 +412,19 @@ class MissingCallableSuffix(InstallationError):
 
 
 def _raise_for_invalid_entrypoint(specification: str, scripts_dir: str) -> None:
-    entry = get_export_entry(specification)
+    try:
+        entry = get_export_entry(specification)
+    except DistlibException as exc:
+        raise InstallationError(
+            f"Invalid script entry point: {specification!r} - {exc}"
+        ) from exc
     if entry is None:
-        return
+        raise InstallationError(
+            f"Invalid script entry point: {specification!r}. "
+            "See https://packaging.python.org/"
+            "specifications/entry-points/#use-for-scripts for more "
+            "information."
+        )
 
     if entry.suffix is None:
         raise MissingCallableSuffix(str(entry))

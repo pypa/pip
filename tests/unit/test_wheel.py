@@ -1055,3 +1055,17 @@ def test_raise_for_invalid_entrypoint_rejects_other_drive() -> None:
     # check must not raise on mismatched drives.
     with pytest.raises(InstallationError, match="outside the scripts directory"):
         wheel._raise_for_invalid_entrypoint("D:\\outside = simple:main", "C:\\env\\bin")
+
+
+@pytest.mark.parametrize(
+    "specification",
+    [
+        "boom = ../../escaped:main",
+        "boom = /etc/passwd",
+        "boom = pkg:mod:extra",
+        "boom = pkg:main [bad",
+    ],
+)
+def test_raise_for_invalid_entrypoint_rejects_malformed(specification: str) -> None:
+    with pytest.raises(InstallationError, match="Invalid script entry point"):
+        wheel._raise_for_invalid_entrypoint(specification, "/srv/env/bin")
