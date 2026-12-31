@@ -1,0 +1,1 @@
+Fix --trusted-host applying to redirect targets that only match in userinfo.

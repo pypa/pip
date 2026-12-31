@@ -49,6 +49,7 @@ from pip._internal.utils.misc import (
     looks_like_ci,
     parse_netloc,
     redact_auth_from_url,
+    split_auth_from_netloc,
 )
 from pip._internal.utils.urls import url_to_path
 
@@ -404,6 +405,25 @@ class PipSession(requests.Session):
 
         for host in trusted_hosts:
             self.add_trusted_host(host, suppress_logging=True)
+
+    def get_adapter(self, url: str) -> BaseAdapter:
+        adapter = super().get_adapter(url)
+        if adapter is not self._trusted_host_adapter:
+            return adapter
+        # Adapter selection is a string-prefix match, so userinfo that
+        # starts with a trusted host can select this adapter for a
+        # different host. Only keep it for a trusted parsed origin.
+        parsed = urllib.parse.urlparse(url)
+        netloc, _ = split_auth_from_netloc(parsed.netloc)
+        try:
+            host, port = parse_netloc(netloc)
+        except ValueError:
+            host, port = None, None
+        if (host, port) in self.pip_trusted_origins or (
+            host is not None and (host, None) in self.pip_trusted_origins
+        ):
+            return adapter
+        return self.adapters[f"{parsed.scheme}://"]
 
     def update_index_urls(self, new_index_urls: list[str]) -> None:
         """
