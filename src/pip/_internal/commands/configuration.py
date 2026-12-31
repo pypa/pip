@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import logging
 import os
+import shlex
 import subprocess
 from collections.abc import Callable
 from optparse import Values
@@ -258,15 +259,28 @@ class ConfigurationCommand(Command):
         fname = self.configuration.get_file_to_edit()
         if fname is None:
             raise PipError("Could not determine appropriate file.")
-        elif '"' in fname:
-            # This shouldn't happen, unless we see a username like that.
-            # If that happens, we'd appreciate a pull request fixing this.
-            raise PipError(
-                f'Can not open an editor for a file name containing "\n{fname}'
-            )
+
+        # The editor is intentionally run through a shell so that values
+        # like "code --wait" work. The file name is not a shell command,
+        # though: quote it so shell-active characters in the path (for
+        # example "$(...)", backticks, "$VAR", or a double quote in a
+        # username or virtual environment path) are passed to the editor
+        # literally instead of being interpreted by the shell.
+        if os.name == "nt":
+            # cmd.exe still expands %VAR% inside double quotes, and a
+            # double quote cannot be escaped reliably, so keep rejecting
+            # those two characters on Windows.
+            if '"' in fname or "%" in fname:
+                raise PipError(
+                    "Can not open an editor for a file name containing "
+                    f'" or %\n{fname}'
+                )
+            quoted_fname = f'"{fname}"'
+        else:
+            quoted_fname = shlex.quote(fname)
 
         try:
-            subprocess.check_call(f'{editor} "{fname}"', shell=True)
+            subprocess.check_call(f"{editor} {quoted_fname}", shell=True)
         except FileNotFoundError as e:
             if not e.filename:
                 e.filename = editor

@@ -1,4 +1,7 @@
+import os
+import shlex
 from optparse import Values
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -47,3 +50,27 @@ def test_config_handler_preserves_programming_errors() -> None:
     invoke = _config_handler("get", handler)
     with pytest.raises(TypeError, match="An error inside the handler"):
         invoke(Values(), ["global.key"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell quoting")
+def test_config_edit_quotes_file_name_for_shell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A config path containing shell-active characters must reach the
+    # editor as one literal argument, not be interpreted by the shell.
+    fname = '/tmp/$(touch pwned)/`id`/$HOME/a"b/pip.conf'
+    calls: list[tuple[str, bool]] = []
+
+    def fake_check_call(command: str, shell: bool = False) -> None:
+        calls.append((command, shell))
+
+    monkeypatch.setattr("subprocess.check_call", fake_check_call)
+    command = ConfigurationCommand(name="config", summary="Manage configuration")
+    command.configuration = MagicMock()
+    command.configuration.get_file_to_edit.return_value = fname
+
+    options = Values()
+    options.editor = "editor --wait"
+    command.open_in_editor(options)
+
+    assert calls == [(f"editor --wait {shlex.quote(fname)}", True)]
