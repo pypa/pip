@@ -27,11 +27,13 @@ from typing import (
     TypeVar,
     cast,
 )
+from zipimport import zipimporter
 
 from pip._vendor.packaging.requirements import Requirement
 from pip._vendor.pyproject_hooks import BackendUnavailable, BuildBackendHookCaller
 
 from pip import __file__ as pip_location
+from pip import __spec__ as pip_spec
 from pip import __version__
 from pip._internal.exceptions import (
     BackendUnavailableError,
@@ -58,6 +60,7 @@ __all__ = [
     "ensure_dir",
     "remove_auth_from_url",
     "check_externally_managed",
+    "running_as_zipapp",
     "looks_like_ci",
     "ConfiguredBuildBackendHookCaller",
 ]
@@ -101,7 +104,20 @@ def get_pip_version() -> str:
 
 @cache
 def running_under_zipapp() -> bool:
+    """Return whether pip is loaded from an archive path."""
     return not pathlib.Path(pip_location).resolve().parent.is_dir()
+
+
+def running_as_zipapp() -> bool:
+    """Return whether the archive containing pip was invoked directly."""
+    loader = pip_spec.loader if pip_spec is not None else None
+    # A module imported from a ZIP can also be run with python -m pip.
+    # In that case the entry point is inside the archive.
+    return (
+        isinstance(loader, zipimporter)
+        and bool(sys.argv)
+        and Path(sys.argv[0]).resolve() == Path(loader.archive).resolve()
+    )
 
 
 def get_runnable_pip() -> str:

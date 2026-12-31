@@ -38,7 +38,7 @@ from pip._internal.utils.misc import (
     ExternallyManagedEnvironment,
     check_externally_managed,
     ensure_dir,
-    running_under_zipapp,
+    running_as_zipapp,
 )
 
 _WEEK = datetime.timedelta(days=7)
@@ -229,7 +229,8 @@ def pip_self_version_check_fetch(
     Pair with :func:`pip_self_version_check_emit`, which displays the prompt
     after the command body runs.
     """
-    if running_under_zipapp():
+    is_zipapp = running_as_zipapp()
+    if is_zipapp:
         # Use the running pip's version; environment scans target the installed
         # pip, not the zipapp. Skip checks that don't apply to zipapps.
         local_version = parse_version(__version__)
@@ -260,7 +261,7 @@ def pip_self_version_check_fetch(
         local_version=local_version,
         remote_version_str=remote_version_str,
         installed_by_pip=installed_by_pip,
-        show_upgrade_hint=not running_under_zipapp(),
+        show_upgrade_hint=not is_zipapp,
     )
 
 
