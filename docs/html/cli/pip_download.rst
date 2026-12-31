@@ -86,6 +86,29 @@ Examples
          py -m pip download --no-index --find-links=/tmp/wheelhouse -d /tmp/otherwheelhouse SomePackage
 
 
+#. Prefer wheels when downloading from a package index
+
+   Suppose an index offers version 2.0 only as a source distribution
+   and version 1.0 as a compatible wheel. If both versions meet your
+   requirements, pip normally downloads 2.0. With ``--prefer-binary``,
+   pip downloads the wheel for 1.0.
+
+   .. tab:: Unix/macOS
+
+      .. code-block:: shell
+
+         python -m pip download -d vendor --prefer-binary SomePackage
+
+   .. tab:: Windows
+
+      .. code-block:: shell
+
+         py -m pip download -d vendor --prefer-binary SomePackage
+
+   If no compatible wheel meets a requirement, pip can still download
+   a source distribution. Use ``--only-binary=:all:`` to require wheels
+   for the package and all its dependencies.
+
 #. Download a package and all of its dependencies with OSX specific interpreter constraints.
    This forces OSX 10.10 or lower compatibility. Since OSX deps are forward compatible,
    this will also match ``macosx_10_9_x86_64``, ``macosx_10_8_x86_64``, ``macosx_10_8_intel``,
