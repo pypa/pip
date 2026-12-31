@@ -1,2 +1,0 @@
-Clarify that hash-checking mode does not extend to build dependencies installed
-in an isolated build environment.
