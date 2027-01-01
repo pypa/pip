@@ -38,6 +38,17 @@ Overview
 Note that ``pip install`` prefers to leave the installed version as-is
 unless ``--upgrade`` is specified.
 
+Installing into a target directory
+----------------------------------
+
+Use an empty directory when installing a package set with ``--target``.
+Combining ``--target`` with ``--upgrade`` allows pip to replace entries in
+the target directory that have the same names as incoming entries. This can
+leave files from the previous version in place. For example, pip can replace
+a module while leaving the previous version's ``.dist-info`` directory.
+For a clean upgrade, install the full package set into a fresh target
+directory and switch your application to that directory.
+
 Argument Handling
 -----------------
 

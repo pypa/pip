@@ -365,9 +365,10 @@ class InstallCommand(RequirementCommand):
             default=None,
             help=(
                 "Install packages into <dir>. "
-                "By default this will not replace existing files/folders in "
-                "<dir>. Use --upgrade to replace existing packages in <dir> "
-                "with new versions."
+                "Use an empty directory for a clean install. "
+                "By default, pip leaves existing entries in place. With --upgrade, "
+                "pip can replace files or directories with the same names. "
+                "Metadata from older versions can remain."
             ),
         )
         cmdoptions.add_target_python_options(self.cmd_opts)

@@ -1,0 +1,2 @@
+Clarify how ``pip install --target --upgrade`` replaces existing entries and
+how to install into a fresh target without leaving old metadata behind.
