@@ -96,9 +96,12 @@ def _iter_built_with_inserted(
         if version in versions_found:
             continue
         # If the installed candidate is better, yield it first.
-        if installed.version >= version:
+        if installed.version not in versions_found and installed.version >= version:
             yield installed
             versions_found.add(installed.version)
+            if version == installed.version:
+                # The installed candidate takes the place of this one.
+                continue
         candidate = func()
         if candidate is None:
             continue
