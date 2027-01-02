@@ -49,6 +49,34 @@ def test_none_preserves_other_side() -> None:
     assert cmd.options.format_control == format_control
 
 
+def test_env_no_binary_exception_to_only_binary_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Environment variables have no ordering, so the package-specific
+    # exception must survive regardless of which variable is seen first.
+    monkeypatch.setenv("PIP_ONLY_BINARY", ":all:")
+    monkeypatch.setenv("PIP_NO_BINARY", "fred")
+    cmd = SimpleCommand()
+    cmd.main(["fake"])
+    assert cmd.options.format_control == FormatControl({"fred"}, {":all:"})
+    assert cmd.options.format_control.get_allowed_formats("fred") == frozenset(
+        ["source"]
+    )
+
+
+def test_env_only_binary_exception_to_no_binary_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PIP_NO_BINARY", ":all:")
+    monkeypatch.setenv("PIP_ONLY_BINARY", "fred")
+    cmd = SimpleCommand()
+    cmd.main(["fake"])
+    assert cmd.options.format_control == FormatControl({":all:"}, {"fred"})
+    assert cmd.options.format_control.get_allowed_formats("fred") == frozenset(
+        ["binary"]
+    )
+
+
 def test_comma_separated_values() -> None:
     cmd = SimpleCommand()
     cmd.main(["fake", "--no-binary=1,2,3"])

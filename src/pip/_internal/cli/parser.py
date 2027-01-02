@@ -258,9 +258,35 @@ class ConfigOptionParser(CustomOptionParser):
             for name in override_order
         }
 
-        # Yield each group in their override order
-        for section in override_order:
-            yield from section_items[section]
+        items = [
+            item for section in override_order for item in section_items[section]
+        ]
+
+        # ``--no-binary`` and ``--only-binary`` share one FormatControl, and
+        # applying a ``:all:`` value clears package-specific exceptions on
+        # the other side. Configuration files and environment variables have
+        # no meaningful ordering between the two options, so apply ``:all:``
+        # values before package-specific ones. This makes e.g.
+        # ``PIP_ONLY_BINARY=:all:`` with ``PIP_NO_BINARY=docopt`` behave like
+        # the equivalent command line, where the exception is given last.
+        # Command-line ordering is unaffected. The relative order of all
+        # other options, and of values within each group, is preserved.
+        format_control_keys = {"no-binary", "only-binary"}
+        format_control_items = [
+            item for item in items if item[0] in format_control_keys
+        ]
+        if len(format_control_items) > 1:
+            ordered = sorted(
+                format_control_items,
+                key=lambda item: ":all:" not in str(item[1]).split(","),
+            )
+            ordered_iter = iter(ordered)
+            items = [
+                next(ordered_iter) if item[0] in format_control_keys else item
+                for item in items
+            ]
+
+        yield from items
 
     def _update_defaults(self, defaults: dict[str, Any]) -> dict[str, Any]:
         """Updates the given defaults with values from the config files and

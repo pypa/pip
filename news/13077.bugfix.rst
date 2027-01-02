@@ -1,0 +1,3 @@
+Fix ``PIP_NO_BINARY`` / ``PIP_ONLY_BINARY`` package-specific exceptions being
+lost when combined with ``:all:`` in the other option via environment
+variables or configuration files.
