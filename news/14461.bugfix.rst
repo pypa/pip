@@ -1,1 +1,1 @@
-No longer allow an authentication for HTTPS to be used for HTTP.
+Keep HTTP and HTTPS credentials separate for the same server.
