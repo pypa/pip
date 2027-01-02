@@ -14,7 +14,7 @@ from typing import (
 )
 
 from pip._vendor.packaging.requirements import InvalidRequirement
-from pip._vendor.packaging.specifiers import SpecifierSet
+from pip._vendor.packaging.specifiers import InvalidSpecifier, SpecifierSet
 from pip._vendor.packaging.utils import NormalizedName, canonicalize_name
 from pip._vendor.packaging.version import InvalidVersion, Version
 from pip._vendor.resolvelib import ResolutionImpossible
@@ -608,10 +608,22 @@ class Factory:
 
     def make_requires_python_requirement(
         self,
-        specifier: SpecifierSet,
+        specifier: SpecifierSet | str | None,
     ) -> Requirement | None:
         if self._ignore_requires_python:
             return None
+        if specifier is None:
+            return None
+        if isinstance(specifier, str):
+            try:
+                parsed = SpecifierSet(specifier)
+            except InvalidSpecifier:
+                return RequiresPythonRequirement(
+                    SpecifierSet(),
+                    self._python_candidate,
+                    raw_specifier=specifier,
+                )
+            specifier = parsed
         # Don't bother creating a dependency for an empty Requires-Python.
         if not str(specifier):
             return None

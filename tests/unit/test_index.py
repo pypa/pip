@@ -41,7 +41,7 @@ from tests.lib.index import make_mock_candidate
         ("== 3.6.4", False),
         ("== 3.6.5", True),
         # Test an invalid Requires-Python value.
-        ("invalid", True),
+        ("invalid", False),
     ],
 )
 def test_check_link_requires_python(requires_python: str, expected: bool) -> None:
@@ -104,21 +104,40 @@ def test_check_link_requires_python__incompatible_python(
     check_caplog(caplog, expected_level, expected_message)
 
 
+@pytest.mark.parametrize(
+    "ignore_requires_python, expected, expected_level, expected_message",
+    [
+        (
+            False,
+            False,
+            "VERBOSE",
+            "Link has an invalid Requires-Python ('invalid'): https://example.com",
+        ),
+        (
+            True,
+            True,
+            "DEBUG",
+            "Ignoring invalid Requires-Python ('invalid') for link: https://example.com",
+        ),
+    ],
+)
 def test_check_link_requires_python__invalid_requires(
     caplog: pytest.LogCaptureFixture,
+    ignore_requires_python: bool,
+    expected: bool,
+    expected_level: str,
+    expected_message: str,
 ) -> None:
     """
     Test the log message for an invalid Requires-Python.
     """
     link = Link("https://example.com", requires_python="invalid")
     caplog.set_level(logging.DEBUG)
-    actual = _check_link_requires_python(link, version_info=(3, 6, 5))
-    assert actual
-
-    expected_message = (
-        "Ignoring invalid Requires-Python ('invalid') for link: https://example.com"
+    actual = _check_link_requires_python(
+        link, version_info=(3, 6, 5), ignore_requires_python=ignore_requires_python
     )
-    check_caplog(caplog, "DEBUG", expected_message)
+    assert actual is expected
+    check_caplog(caplog, expected_level, expected_message)
 
 
 class TestLinkEvaluator:

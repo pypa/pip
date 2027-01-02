@@ -78,6 +78,14 @@ def _check_link_requires_python(
             version_info=version_info,
         )
     except specifiers.InvalidSpecifier:
+        if not ignore_requires_python:
+            logger.verbose(
+                "Link has an invalid Requires-Python (%r): %s",
+                link.requires_python,
+                link,
+            )
+            return False
+
         logger.debug(
             "Ignoring invalid Requires-Python (%r) for link: %s",
             link.requires_python,
@@ -281,12 +289,15 @@ class LinkEvaluator:
                 def get_version_sort_key(v: str) -> tuple[int, ...]:
                     return tuple(int(s) for s in v.split(".") if s.isdigit())
 
-                requires_python = ",".join(
-                    sorted(
-                        (str(s) for s in specifiers.SpecifierSet(requires_python)),
-                        key=get_version_sort_key,
+                try:
+                    requires_python = ",".join(
+                        sorted(
+                            (str(s) for s in specifiers.SpecifierSet(requires_python)),
+                            key=get_version_sort_key,
+                        )
                     )
-                )
+                except specifiers.InvalidSpecifier:
+                    pass
             reason = f"{version} Requires-Python {requires_python}"
             return (LinkType.requires_python_mismatch, reason)
 
