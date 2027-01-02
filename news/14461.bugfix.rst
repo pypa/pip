@@ -1,0 +1,1 @@
+Keep HTTP and HTTPS credentials separate for the same server.
