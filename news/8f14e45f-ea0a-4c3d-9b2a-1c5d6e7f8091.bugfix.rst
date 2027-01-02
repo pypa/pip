@@ -1,0 +1,2 @@
+Resolve symlinks by default in ``is_within_directory`` containment checks so a symlinked path inside the target directory cannot escape it.
+

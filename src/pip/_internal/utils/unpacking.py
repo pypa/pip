@@ -77,7 +77,7 @@ def has_leading_dir(paths: Iterable[str]) -> bool:
 
 
 def is_within_directory(
-    directory: str, target: str, *, resolve_symlinks: bool = False
+    directory: str, target: str, *, resolve_symlinks: bool = True
 ) -> bool:
     """
     Return true if the absolute path of target is within the directory
