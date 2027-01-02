@@ -14,7 +14,10 @@ from pip._vendor.packaging.pylock import (
 )
 
 from pip._internal.exceptions import InstallationError
+from pip._internal.models.link import Link
+from pip._internal.req.req_install import InstallRequirement
 from pip._internal.utils.pylock import (
+    _get_archive_size,
     _package_dist_url,
     package_archive_requirement_url,
     package_directory_requirement_url,
@@ -255,3 +258,31 @@ def test_package_wheel_requirement_url(
     assert package_wheel_requirement_url(
         pylock_path_or_url, package_wheel
     ) == _adapt_full_path_url(expected)
+
+
+def test_archive_size_missing_path() -> None:
+    req = InstallRequirement(None, None)
+    assert _get_archive_size(req) is None
+
+
+def test_archive_size_missing_file(tmp_path: Path) -> None:
+    req = InstallRequirement(None, None)
+    req.local_file_path = str(tmp_path / "missing.whl")
+    assert _get_archive_size(req) is None
+
+
+def test_archive_size_cached_wheel(tmp_path: Path) -> None:
+    wheel = tmp_path / "cached.whl"
+    wheel.write_bytes(b"cached wheel")
+    req = InstallRequirement(None, None)
+    req.local_file_path = str(wheel)
+    req.cached_wheel_source_link = Link("https://example.org/package.tar.gz")
+    assert _get_archive_size(req) is None
+
+
+def test_archive_size_local_file(tmp_path: Path) -> None:
+    archive = tmp_path / "package.tar.gz"
+    archive.write_bytes(b"example")
+    req = InstallRequirement(None, None)
+    req.local_file_path = str(archive)
+    assert _get_archive_size(req) == 7

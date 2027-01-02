@@ -30,6 +30,16 @@ if TYPE_CHECKING:
     from pip._internal.req.req_install import InstallRequirement
 
 
+def _get_archive_size(ireq: InstallRequirement) -> int | None:
+    # A cached wheel may have been built from the archive being locked.
+    if ireq.is_wheel_from_cache or ireq.local_file_path is None:
+        return None
+    try:
+        return os.path.getsize(ireq.local_file_path)
+    except OSError:
+        return None
+
+
 def _pylock_package_from_install_requirement(
     ireq: InstallRequirement, base_dir: Path
 ) -> Package:
@@ -74,6 +84,7 @@ def _pylock_package_from_install_requirement(
             package_archive = PackageArchive(
                 url=download_info.url,
                 path=None,
+                size=_get_archive_size(ireq),
                 hashes=download_info.archive_info.hashes,
                 subdirectory=download_info.subdirectory,
             )
@@ -91,6 +102,7 @@ def _pylock_package_from_install_requirement(
                     PackageWheel(
                         name=link.filename,
                         url=download_info.url,
+                        size=_get_archive_size(ireq),
                         hashes=download_info.archive_info.hashes,
                     )
                 ]
@@ -98,6 +110,7 @@ def _pylock_package_from_install_requirement(
                 package_sdist = PackageSdist(
                     name=link.filename,
                     url=download_info.url,
+                    size=_get_archive_size(ireq),
                     hashes=download_info.archive_info.hashes,
                 )
         else:
