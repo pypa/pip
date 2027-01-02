@@ -39,6 +39,8 @@ from pip._internal.utils.misc import (
     hide_url,
     hide_value,
     is_console_interactive,
+    is_local,
+    is_path_within,
     normalize_path,
     normalize_version_info,
     parse_netloc,
@@ -389,6 +391,33 @@ class Test_normalize_path:
             )
         finally:
             os.chdir(orig_working_dir)
+
+
+@pytest.mark.parametrize(
+    "directory, path, expected",
+    [
+        (os.path.join("a", "b"), os.path.join("a", "b"), True),
+        (os.path.join("a", "b"), os.path.join("a", "b", "c"), True),
+        (os.path.join("a", "b"), os.path.join("a", "b2"), False),
+        (os.path.join("a", "b"), os.path.join("a", "b2", "c"), False),
+        (os.path.join("a", "b"), os.path.join("a", "c"), False),
+        (os.sep, os.path.join(os.sep, "a"), True),
+    ],
+)
+def test_is_path_within(directory: str, path: str, expected: bool) -> None:
+    assert is_path_within(directory, path) is expected
+
+
+def test_is_local_sibling_of_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "pip._internal.utils.misc.running_under_virtualenv", lambda: True
+    )
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
+
+    assert is_local(normalize_path(str(tmp_path / "venv" / "lib")))
+    assert not is_local(normalize_path(str(tmp_path / "venv2" / "lib")))
 
 
 class TestHashes:
