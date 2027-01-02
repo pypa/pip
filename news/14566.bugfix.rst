@@ -1,0 +1,1 @@
+Reject zip members redirected outside the destination by a symlink.
