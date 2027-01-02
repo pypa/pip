@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from typing import cast
 from unittest import mock
 
@@ -13,6 +14,7 @@ from pip._internal.index.package_finder import PackageFinder
 from pip._internal.operations.prepare import RequirementPreparer
 from pip._internal.req.constructors import install_req_from_line
 from pip._internal.req.req_set import RequirementSet
+from pip._internal.resolution.resolvelib import resolver as resolver_module
 from pip._internal.resolution.resolvelib.resolver import (
     Resolver,
     get_topological_weights,
@@ -301,3 +303,37 @@ def test_new_resolver_topological_weights(
 
     weights = get_topological_weights(graph, requirement_keys)
     assert weights == expected_weights
+
+
+def test_topological_weights_handles_a_cycle_beyond_the_recursion_limit() -> None:
+    names = [f"package-{index}" for index in range(sys.getrecursionlimit() + 1)]
+    edges = zip(names, [*names[1:], names[0]], strict=True)
+    graph = _make_graph([(None, names[0]), *edges])
+
+    weights = get_topological_weights(graph, set(names))
+
+    assert weights == {name: depth for depth, name in enumerate(names, 1)}
+
+
+def test_topological_weights_uses_dependency_order_after_the_edge_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(resolver_module, "_MAX_ORDER_EDGE_VISITS", 1)
+    graph = _make_graph(
+        [
+            (None, "app"),
+            ("app", "a"),
+            ("a", "b"),
+            ("b", "a"),
+            ("b", "leaf"),
+        ]
+    )
+
+    weights = get_topological_weights(graph, {"app", "a", "b", "leaf"})
+
+    assert sorted(weights, key=weights.__getitem__, reverse=True) == [
+        "leaf",
+        "b",
+        "a",
+        "app",
+    ]

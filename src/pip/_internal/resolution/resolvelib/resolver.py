@@ -4,6 +4,7 @@ import contextlib
 import functools
 import logging
 import os
+from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, cast
 
 from pip._vendor.packaging.utils import canonicalize_name
@@ -36,6 +37,9 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+# Cap the search by counting edges, including those between installed packages.
+_MAX_ORDER_EDGE_VISITS = 100_000
 
 
 class Resolver(BaseResolver):
@@ -227,104 +231,113 @@ class Resolver(BaseResolver):
 def get_topological_weights(
     graph: DirectedGraph[str | None], requirement_keys: set[str]
 ) -> dict[str | None, int]:
-    """Assign weights to each node based on how "deep" they are.
+    """Give higher weights to packages that should be installed first.
 
-    This implementation may change at any point in the future without prior
-    notice.
+    Only packages in ``requirement_keys`` receive weights. The walk can
+    still pass through packages that are already installed.
 
-    We first simplify the dependency graph by pruning any leaves and giving them
-    the highest weight: a package without any dependencies should be installed
-    first. This is done again and again in the same way, giving ever less weight
-    to the newly found leaves. The loop stops when no leaves are left: all
-    remaining packages have at least one dependency left in the graph.
+    Remove packages with no remaining dependencies from the graph in place,
+    one layer at a time. Earlier layers receive higher weights.
 
-    Then we continue with the remaining graph, by taking the length for the
-    longest path to any node from root, ignoring any paths that contain a single
-    node twice (i.e. cycles). This is done through a depth-first search through
-    the graph, while keeping track of the path to the node.
-
-    Cycles in the graph result would result in node being revisited while also
-    being on its own path. In this case, take no action. This helps ensure we
-    don't get stuck in a cycle.
-
-    When assigning weight, the longer path (i.e. larger length) is preferred.
-
-    We are only interested in the weights of packages that are in the
-    requirement_keys.
+    Each package left in the graph is in a cycle or depends on one. Try
+    different paths from the root and prefer the longest path to each package.
+    If the search reaches its edge limit, keep the leaf weights and use the
+    order in which a single depth-first walk finishes the remaining packages.
     """
-    path: set[str | None] = set()
-    weights: dict[str | None, list[int]] = {}
-
-    def visit(node: str | None) -> None:
-        if node in path:
-            # We hit a cycle, so we'll break it here.
-            return
-
-        # The walk is exponential and for pathologically connected graphs (which
-        # are the ones most likely to contain cycles in the first place) it can
-        # take until the heat-death of the universe. To counter this we limit
-        # the number of attempts to visit (i.e. traverse through) any given
-        # node. We choose a value here which gives decent enough coverage for
-        # fairly well behaved graphs, and still limits the walk complexity to be
-        # linear in nature.
-        cur_weights = weights.get(node, [])
-        if len(cur_weights) >= 5:
-            return
-
-        # Time to visit the children!
-        path.add(node)
-        for child in graph.iter_children(node):
-            visit(child)
-        path.remove(node)
-
-        if node not in requirement_keys:
-            return
-
-        cur_weights.append(len(path))
-        weights[node] = cur_weights
-
-    # Simplify the graph, pruning leaves that have no dependencies. This is
-    # needed for large graphs (say over 200 packages) because the `visit`
-    # function is slower for large/densely connected graphs, taking minutes.
+    # Pruning leaves first sped up ordering for large dependency graphs.
     # See https://github.com/pypa/pip/issues/10557
-    # We repeat the pruning step until we have no more leaves to remove.
-    while True:
-        leaves = set()
-        for key in graph:
-            if key is None:
-                continue
-            for _child in graph.iter_children(key):
-                # This means we have at least one child
-                break
-            else:
-                # No child.
-                leaves.add(key)
-        if not leaves:
-            # We are done simplifying.
-            break
-        # Calculate the weight for the leaves.
+    weights: dict[str | None, int] = {}
+    candidates: Iterable[str | None] = graph
+    no_child = object()
+    while leaves := {
+        node
+        for node in candidates
+        if node is not None and next(graph.iter_children(node), no_child) is no_child
+    }:
+        # Subtract the virtual root. The weight falls as layers are removed.
         weight = len(graph) - 1
+        parents: set[str | None] = set()
         for leaf in leaves:
-            if leaf not in requirement_keys:
-                continue
-            weights[leaf] = [weight]
-        # Remove the leaves from the graph, making it simpler.
-        for leaf in leaves:
+            if leaf in requirement_keys:
+                weights[leaf] = weight
+
+            # Save the parents before removing the leaf and its edges.
+            parents.update(graph.iter_parents(leaf))
             graph.remove(leaf)
 
-    # Visit the remaining graph, this will only have nodes to handle if the
-    # graph had a cycle in it, which the pruning step above could not handle.
+        # Only parents of removed packages can lose their last dependency.
+        candidates = parents
+
+    if requirement_keys <= weights.keys():
+        return weights
+
     # `None` is guaranteed to be the root node by resolvelib.
-    visit(None)
+    # Keep each node's child iterator so we can resume after visiting a dependency.
+    depths: dict[str | None, list[int]] = {}
+    remaining_edges = _MAX_ORDER_EDGE_VISITS
+    path: set[str | None] = {None}
+    stack: list[tuple[str | None, Iterator[str | None]]] = [
+        (None, graph.iter_children(None))
+    ]
+    while stack:
+        node, remaining_children = stack[-1]
+        for child in remaining_children:
+            remaining_edges -= 1
+            if remaining_edges == 0:
+                # Use the fallback for every remaining package. The depth
+                # scores so far cover only part of the walk.
+                return weights | _finish_order_weights(graph, requirement_keys)
 
-    # Sanity check: all requirement keys should be in the weights,
-    # and no other keys should be in the weights.
-    difference = set(weights.keys()).difference(requirement_keys)
-    assert not difference, difference
+            # Skip edges back into the current path. Five recorded depths
+            # let us compare several paths without exploring every one.
+            if child in path or len(depths.get(child, ())) >= 5:
+                continue
 
-    # Now give back all the weights, choosing the largest ones from what we
-    # accumulated.
-    return {node: max(wgts) for (node, wgts) in weights.items()}
+            path.add(child)
+            stack.append((child, graph.iter_children(child)))
+            break
+        else:
+            stack.pop()
+            path.remove(node)
+            if node in requirement_keys:
+                # After removing the node, the path length counts the edges
+                # used to reach it from the virtual root.
+                depths.setdefault(node, []).append(len(path))
+
+    return weights | {node: max(lengths) for node, lengths in depths.items()}
+
+
+def _finish_order_weights(
+    graph: DirectedGraph[str | None], requirement_keys: set[str]
+) -> dict[str | None, int]:
+    """Rank each package after visiting its dependencies.
+
+    An edge back to a package on the stack closes a cycle. Skip that edge.
+    Edges between distinct cycles still put dependencies before dependents.
+    """
+    weights: dict[str | None, int] = {}
+    # Leaves already removed have higher weights than any node left here.
+    weight = len(graph) - 1
+    visited: set[str | None] = {None}
+    stack: list[tuple[str | None, Iterator[str | None]]] = [
+        (None, graph.iter_children(None))
+    ]
+    while stack:
+        node, remaining_children = stack[-1]
+        for child in remaining_children:
+            if child in visited:
+                continue
+
+            visited.add(child)
+            stack.append((child, graph.iter_children(child)))
+            break
+        else:
+            stack.pop()
+            if node in requirement_keys:
+                weights[node] = weight
+                weight -= 1
+
+    return weights
 
 
 def _req_set_item_sorter(
