@@ -439,7 +439,10 @@ class Link:
         else:
             rp = ""
         if self.comes_from:
-            return f"{self.redacted_url} (from {self.comes_from}){rp}"
+            # comes_from is the URL of the page the link was found on. After a
+            # redirect that URL can carry credentials, so redact it as well.
+            comes_from = redact_auth_from_url(self.comes_from)
+            return f"{self.redacted_url} (from {comes_from}){rp}"
         else:
             return self.redacted_url
 
