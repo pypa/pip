@@ -2505,6 +2505,30 @@ def test_installing_scripts_on_path_does_not_print_warning(
     assert "--no-warn-script-location" not in result.stderr
 
 
+@pytest.mark.usefixtures("enable_user_site")
+@pytest.mark.parametrize("suppress", [False, True])
+def test_installing_shadowed_script(
+    script: PipTestEnvironment, tmp_path: Path, suppress: bool
+) -> None:
+    other = tmp_path / f"t1{script.exe}"
+    other.touch(mode=0o755)
+    script.environ["PATH"] = os.pathsep.join(
+        [str(tmp_path), str(script.user_bin_path), script.environ["PATH"]]
+    )
+    options = ["--no-warn-script-location"] if suppress else []
+    result = script.pip_install_local(
+        "--user", *options, "script_wheel1", allow_stderr_warning=not suppress
+    )
+    installed = script.user_bin_path / other.name
+    assert installed.is_file()
+    if suppress:
+        assert not result.stderr
+    else:
+        assert os.path.normcase(str(other)) in os.path.normcase(result.stderr)
+        assert os.path.normcase(str(installed)) in os.path.normcase(result.stderr)
+        assert "--no-warn-script-location" in result.stderr
+
+
 def test_install_conflict_results_in_warning(
     script: PipTestEnvironment, data: TestData
 ) -> None:

@@ -490,7 +490,7 @@ class InstallCommand(RequirementCommand):
             action="store_false",
             dest="warn_script_location",
             default=True,
-            help="Do not warn when installing scripts outside PATH",
+            help="Do not warn about scripts outside PATH or shadowed on PATH",
         )
         self.cmd_opts.add_option(
             "--no-warn-conflicts",
