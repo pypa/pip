@@ -1,0 +1,2 @@
+When invoking keyring, use ``--`` before the service (website) and username name so they
+are never treated as options or flags unexpectedly.

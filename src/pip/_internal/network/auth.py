@@ -129,7 +129,7 @@ class KeyRingCliProvider(KeyRingBaseProvider):
         if self.keyring is None:
             return None
 
-        cmd = [self.keyring, "--mode=creds", "--output=json", "get", service_name]
+        cmd = [self.keyring, "--mode=creds", "--output=json", "get", "--", service_name]
         if username is not None:
             cmd.append(username)
 
@@ -169,7 +169,7 @@ class KeyRingCliProvider(KeyRingBaseProvider):
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         subprocess.run(
-            [self.keyring, "set", service_name, username],
+            [self.keyring, "set", "--", service_name, username],
             input=f"{password}{os.linesep}".encode(),
             env=env,
             check=True,
