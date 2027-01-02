@@ -439,6 +439,26 @@ def extra_index_url() -> Option:
     )
 
 
+def _handle_no_extra_index_url(
+    option: Option, opt_str: str, value: str | None, parser: OptionParser
+) -> None:
+    if value is not None:
+        raise_option_error(parser, option, "This option is command-line only.")
+    parser.values.extra_index_urls = []
+
+
+def no_extra_index_url() -> Option:
+    return Option(
+        "--no-extra-index-url",
+        dest="extra_index_urls",
+        action="callback",
+        callback=_handle_no_extra_index_url,
+        help="Clear extra package indexes inherited from configuration or "
+        "specified earlier on the command line. Later --extra-index-url "
+        "options and indexes in requirements files can still add sources.",
+    )
+
+
 no_index: Callable[..., Option] = partial(
     Option,
     "--no-index",
@@ -1378,6 +1398,7 @@ index_group: dict[str, Any] = {
     "options": [
         index_url,
         extra_index_url,
+        no_extra_index_url,
         no_index,
         refresh_package,
         find_links,
