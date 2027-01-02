@@ -246,6 +246,51 @@ class TestPipSession:
         assert session.adapters[prefix4] is trusted_host_adapter
         assert session.adapters[prefix4_http] is trusted_host_adapter
 
+    def test_trusted_host_adapter_userinfo(self, tmpdir: Path) -> None:
+        session = PipSession(
+            cache=os.fspath(tmpdir.joinpath("test-cache")),
+            trusted_hosts=["example.com"],
+        )
+        trusted_host_adapter = session._trusted_host_adapter
+
+        # Genuine trusted-host URLs keep the trusted adapter, including
+        # the wildcard-port and uppercase forms.
+        assert session.get_adapter("https://example.com/") is trusted_host_adapter
+        assert session.get_adapter("https://example.com:8443/") is trusted_host_adapter
+        assert session.get_adapter("https://EXAMPLE.COM/") is trusted_host_adapter
+
+        # Userinfo that string-matches the trusted host must not inherit
+        # trust for the real host.
+        assert (
+            session.get_adapter("https://example.com:8443@evil.example/")
+            is session.adapters["https://"]
+        )
+        assert (
+            session.get_adapter("http://example.com:8080@evil.example/")
+            is session.adapters["http://"]
+        )
+        assert (
+            session.get_adapter("https://example.com.evil.example/")
+            is session.adapters["https://"]
+        )
+
+        # An invalid port fails closed instead of raising here.
+        assert (
+            session.get_adapter("https://example.com:99999/")
+            is session.adapters["https://"]
+        )
+
+    def test_trusted_host_adapter_userinfo_port_scoped(self) -> None:
+        session = PipSession(trusted_hosts=["example.com:8443"])
+        assert (
+            session.get_adapter("https://example.com:8443/")
+            is session._trusted_host_adapter
+        )
+        assert (
+            session.get_adapter("https://example.com:8443@evil.example/")
+            is session.adapters["https://"]
+        )
+
     def test_add_trusted_host__logging(self, caplog: pytest.LogCaptureFixture) -> None:
         """
         Test logging when add_trusted_host() is called.
