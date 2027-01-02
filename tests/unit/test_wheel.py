@@ -20,7 +20,7 @@ from pip._vendor.packaging.utils import canonicalize_name
 
 from pip._internal.exceptions import BlockedImportError, InstallationError
 from pip._internal.locations import get_scheme
-from pip._internal.metadata import get_environment
+from pip._internal.metadata import get_environment, select_backend
 from pip._internal.models.direct_url import (
     DIRECT_URL_METADATA_NAME,
     ArchiveInfo,
@@ -747,6 +747,47 @@ class TestInstallUnpackedWheel:
                 req_description="simple",
             )
 
+    @pytest.mark.parametrize(
+        "entrypoint",
+        [
+            "boom = ../../escaped:main",
+            "boom = /etc/passwd",
+            "boom = foo[bar",
+            "boom = foo:bar:baz",
+        ],
+    )
+    @pytest.mark.parametrize("entrypoint_type", ["console_scripts", "gui_scripts"])
+    def test_malformed_entrypoints_fail(
+        self, data: TestData, tmpdir: Path, entrypoint: str, entrypoint_type: str
+    ) -> None:
+        self.prep(data, tmpdir)
+        wheel_path = make_wheel(
+            "simple", "0.1.0", entry_points={entrypoint_type: [entrypoint]}
+        ).save_to_dir(tmpdir)
+        with pytest.raises(InstallationError) as e:
+            wheel.install_wheel(
+                "simple",
+                str(wheel_path),
+                scheme=self.scheme,
+                req_description="simple",
+            )
+
+        # On Python 3.10 the default metadata backend is pkg_resources, which
+        # validates entry points while parsing them, and on Python 3.15+
+        # importlib.metadata does the same. In those cases the malformed entry
+        # point is rejected with "Error parsing entry points" before script
+        # generation. Otherwise it reaches _raise_for_invalid_entrypoint().
+        rejected_by_metadata_backend = (
+            select_backend().NAME == "pkg_resources" or sys.version_info >= (3, 15)
+        )
+        if rejected_by_metadata_backend:
+            assert "Error parsing entry points" in str(e.value)
+            # The metadata backends report the entry point value, without its name.
+            assert entrypoint.split(" = ", 1)[1] in str(e.value)
+        else:
+            assert "Invalid script entry point" in str(e.value)
+            assert entrypoint in str(e.value)
+
     @pytest.mark.parametrize("bad_name", ["../../outside", "..", "."])
     @pytest.mark.parametrize("entry_point_type", ["console_scripts", "gui_scripts"])
     def test_wheel_install_rejects_entry_point_path_traversal(
@@ -1055,3 +1096,24 @@ def test_raise_for_invalid_entrypoint_rejects_other_drive() -> None:
     # check must not raise on mismatched drives.
     with pytest.raises(InstallationError, match="outside the scripts directory"):
         wheel._raise_for_invalid_entrypoint("D:\\outside = simple:main", "C:\\env\\bin")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "../../escaped:main",
+        "/etc/passwd",
+        "foo[bar",
+        "foo:bar:baz",
+    ],
+)
+def test_raise_for_invalid_entrypoint_rejects_malformed_spec(value: str) -> None:
+    specification = f"boom = {value}"
+    with pytest.raises(InstallationError, match="Invalid script entry point") as e:
+        wheel._raise_for_invalid_entrypoint(specification, "/srv/env/bin")
+    assert specification in str(e.value)
+
+
+def test_raise_for_invalid_entrypoint_requires_callable_suffix() -> None:
+    with pytest.raises(InstallationError, match="callable suffix is required"):
+        wheel._raise_for_invalid_entrypoint("hello = hello", "/srv/env/bin")
