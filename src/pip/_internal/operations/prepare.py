@@ -4,6 +4,7 @@
 # mypy: strict-optional=False
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 import os
 import shutil
@@ -48,12 +49,13 @@ from pip._internal.utils.direct_url_helpers import (
     direct_url_for_editable,
     direct_url_from_link,
 )
-from pip._internal.utils.hashes import Hashes, MissingHashes
+from pip._internal.utils.hashes import STRONG_HASHES, Hashes, MissingHashes
 from pip._internal.utils.logging import indent_log
 from pip._internal.utils.misc import (
     display_path,
     hash_file,
     hide_url,
+    read_chunks,
     redact_auth_from_requirement,
 )
 from pip._internal.utils.packaging import get_requirement
@@ -95,6 +97,22 @@ def _check_linked_requirement_metadata(
     if source_link is None:
         raise InstallationError(f"Cannot prepare {req}: the source link is missing.")
     check_pypi_direct_references(distribution, source_link)
+
+
+def _source_archive_origin(link: Link, path: str) -> DirectUrl:
+    digests = [hashlib.new(name) for name in STRONG_HASHES]
+    with open(path, "rb") as archive:
+        for chunk in read_chunks(archive):
+            for digest in digests:
+                digest.update(chunk)
+
+    return DirectUrl(
+        url=link.url_without_fragment,
+        archive_info=ArchiveInfo(
+            hashes={digest.name: digest.hexdigest() for digest in digests}
+        ),
+        subdirectory=link.subdirectory_fragment,
+    )
 
 
 def unpack_vcs_link(link: Link, location: str, verbosity: int) -> None:
@@ -640,9 +658,9 @@ class RequirementPreparer:
                     _check_linked_requirement_metadata(req, metadata_dist)
                     req.needs_more_preparation = True
                     req.set_dist(metadata_dist)
-                    # Ensure download_info is available even in dry-run mode
-                    if req.download_info is None:
-                        req.download_info = direct_url_from_link(
+                    # Ensure the download origin is available even in dry-run mode
+                    if req.download_origin is None:
+                        req.download_origin = direct_url_from_link(
                             req.link, req.source_dir
                         )
                     return metadata_dist
@@ -689,15 +707,15 @@ class RequirementPreparer:
         hashes = self._get_linked_req_hashes(req)
 
         if hashes and req.is_wheel_from_cache:
-            assert req.download_info is not None
+            assert req.download_origin is not None
             assert link.is_wheel
             assert link.is_file
             # We need to verify hashes, and we have found the requirement in the cache
             # of locally built wheels.
             if (
-                req.download_info.archive_info
-                and req.download_info.archive_info.hashes
-                and hashes.has_one_of(req.download_info.archive_info.hashes)
+                req.download_origin.archive_info
+                and req.download_origin.archive_info.hashes
+                and hashes.has_one_of(req.download_origin.archive_info.hashes)
             ):
                 # At this point we know the requirement was built from a hashable source
                 # artifact, and we verified that the cache entry's hash of the original
@@ -710,8 +728,11 @@ class RequirementPreparer:
                     "don't match, ignoring cached built wheel "
                     "and re-downloading source."
                 )
+                req.wheel_cache_entry_rejected = True
                 req.link = req.cached_wheel_source_link
                 link = req.link
+                req.cached_wheel_source_link = None
+                req.download_origin = None
 
         self._ensure_link_req_src_dir(req, parallel_builds)
 
@@ -738,28 +759,27 @@ class RequirementPreparer:
                 hashes.check_against_path(file_path)
             local_file = File(file_path, content_type=None)
 
-        # If download_info is set, we got it from the wheel cache.
-        if req.download_info is None:
+        if local_file and not link.is_wheel and not req.is_wheel_from_cache:
+            # A link hash may not be the hash that matched the source archive.
+            req.download_origin = _source_archive_origin(link, local_file.path)
+        elif req.download_origin is None:
             # Editables don't go through this function (see
             # prepare_editable_requirement).
             assert not req.editable
-            req.download_info = direct_url_from_link(link, req.source_dir)
-            # Make sure we have a hash in download_info. If we got it as part of the
-            # URL, it will have been verified and we can rely on it. Otherwise we
-            # compute it from the downloaded file.
-            # FIXME: https://github.com/pypa/pip/issues/11943
+            req.download_origin = direct_url_from_link(link, req.source_dir)
+            # Record SHA-256 for a wheel without a link hash.
             if (
-                req.download_info.archive_info
-                and not req.download_info.archive_info.hashes
+                req.download_origin.archive_info
+                and not req.download_origin.archive_info.hashes
                 and local_file
             ):
                 hash = hash_file(local_file.path)[0].hexdigest()
                 # We populate archive_info.hashes. For backward compatibility,
                 # the legacy hash field will be generated when converting to JSON.
-                req.download_info = DirectUrl(
-                    url=req.download_info.url,
+                req.download_origin = DirectUrl(
+                    url=req.download_origin.url,
                     archive_info=ArchiveInfo(hashes={"sha256": hash}),
-                    subdirectory=req.download_info.subdirectory,
+                    subdirectory=req.download_origin.subdirectory,
                 )
 
         # For use in later processing,
@@ -844,7 +864,7 @@ class RequirementPreparer:
             req.ensure_has_source_dir(self.src_dir)
             req.update_editable()
             assert req.source_dir
-            req.download_info = direct_url_for_editable(req.unpacked_source_directory)
+            req.download_origin = direct_url_for_editable(req.unpacked_source_directory)
 
             dist = _get_prepared_distribution(
                 req,
