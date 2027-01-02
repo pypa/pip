@@ -250,6 +250,33 @@ class RichPipStreamHandler(RichHandler):
         return super().handleError(record)
 
 
+def should_directly_write_output(logger: logging.Logger) -> bool:
+    console_handlers = [
+        handler
+        for handler in logging.getLogger().handlers
+        if isinstance(handler, RichPipStreamHandler)
+    ]
+    # Without a console handler, setup_logging() was not called and there is no
+    # console to write to.
+    if not console_handlers:
+        return False
+
+    return not logger.isEnabledFor(logging.INFO) or all(
+        handler.level > logging.INFO for handler in console_handlers
+    )
+
+
+def write_output_direct(logger: logging.Logger, msg: Any, *args: Any) -> None:
+    # Use the stdout handler, so that the output is the same as without --quiet.
+    record = logger.makeRecord(logger.name, logging.INFO, "", 0, msg, args, None)
+    for handler in logging.getLogger().handlers:
+        if (
+            isinstance(handler, RichPipStreamHandler)
+            and handler.console is _stdout_console
+        ):
+            handler.emit(record)
+
+
 class BetterRotatingFileHandler(logging.handlers.RotatingFileHandler):
     def _open(self) -> TextIOWrapper:
         ensure_dir(os.path.dirname(self.baseFilename))

@@ -109,8 +109,19 @@ class TestBasicLoading(ConfigurationMixin):
         result = script.pip("config", "get", "test.blah")
         assert result.stdout.strip() == "1"
 
+        result = script.pip("config", "get", "test.blah", "--quiet")
+        assert result.stdout.strip() == "1"
+
         script.pip("config", "unset", "test.blah")
         script.pip("config", "get", "test.blah", expect_error=True)
+
+    def test_get_quiet_prints_value_unchanged(self, script: PipTestEnvironment) -> None:
+        """Test that a value with square brackets isn't read as console markup."""
+        value = "a [red] b :smile: [/x]"
+        script.pip("config", "set", "test.blah", value)
+
+        result = script.pip("config", "get", "test.blah", "--quiet")
+        assert result.stdout.strip() == value
 
     def test_invalid_config_value_throws_error(
         self, script: PipTestEnvironment
