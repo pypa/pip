@@ -373,6 +373,55 @@ def test_outdated_respects_binary_options(
     ]
 
 
+def test_outdated_includes_prereleases_for_prerelease_install(
+    script: PipTestEnvironment,
+) -> None:
+    """Test --outdated reports newer prereleases for an installed prerelease."""
+    create_basic_wheel_for_package(script, "simple", "2.2.0.dev20200227")
+    create_basic_wheel_for_package(script, "simple", "2.2.0.dev20200309")
+    wheel_path = script.scratch_path / "simple-2.2.0.dev20200227-py2.py3-none-any.whl"
+    script.pip("install", "--no-index", wheel_path)
+
+    result = script.pip(
+        "list",
+        "--no-index",
+        "--find-links",
+        script.scratch_path,
+        "--outdated",
+        "--format=json",
+    )
+    assert json.loads(result.stdout) == [
+        {
+            "name": "simple",
+            "version": "2.2.0.dev20200227",
+            "latest_version": "2.2.0.dev20200309",
+            "latest_filetype": "wheel",
+        }
+    ]
+
+
+def test_outdated_only_final_excludes_prereleases_for_prerelease_install(
+    script: PipTestEnvironment,
+) -> None:
+    """Test --only-final still excludes prereleases when installed is a prerelease."""
+    create_basic_wheel_for_package(script, "simple", "2.2.0.dev20200227")
+    create_basic_wheel_for_package(script, "simple", "2.2.0.dev20200309")
+    wheel_path = script.scratch_path / "simple-2.2.0.dev20200227-py2.py3-none-any.whl"
+    script.pip("install", "--no-index", wheel_path)
+
+    result = script.pip(
+        "list",
+        "--no-index",
+        "--find-links",
+        script.scratch_path,
+        "--only-final",
+        "simple",
+        "--outdated",
+        "--format=json",
+    )
+    assert json.loads(result.stdout) == []
+
+
 @pytest.mark.parametrize(
     "binary_option",
     [

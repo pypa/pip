@@ -1,0 +1,1 @@
+Consider pre-releases as upgrade candidates for ``pip list --outdated`` and ``--uptodate`` when the installed version is a pre-release.

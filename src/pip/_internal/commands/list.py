@@ -259,7 +259,15 @@ class ListCommand(IndexGroupCommand):
                 dist: _DistWithLatestInfo,
             ) -> _DistWithLatestInfo | None:
                 all_candidates = finder.find_all_candidates(dist.canonical_name)
-                if self.should_exclude_prerelease(options, dist.canonical_name):
+                allow_prereleases = (
+                    options.release_control.allows_prereleases(dist.canonical_name)
+                    if options.release_control
+                    else None
+                )
+                exclude_prereleases = self.should_exclude_prerelease(
+                    options, dist.canonical_name
+                ) and not (allow_prereleases is None and dist.version.is_prerelease)
+                if exclude_prereleases:
                     all_candidates = [
                         candidate
                         for candidate in all_candidates
