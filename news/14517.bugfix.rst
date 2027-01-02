@@ -1,0 +1,1 @@
+Strip embedded credentials from redirected request URLs before retrying ``401`` responses in ``MultiDomainBasicAuth.handle_401`` and redact URLs in ``warn_on_401``.
