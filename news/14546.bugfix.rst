@@ -1,0 +1,1 @@
+Speed up parsing of requirements files that contain long runs of whitespace.
