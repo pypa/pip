@@ -683,7 +683,7 @@ def test_parse_links__metadata_file_data(
     "base_tags, expected",
     [
         ("", "https://example.com/simple/demo/demo-1.tar.gz"),
-        ('<base href="../../files/">', "https://example.com/files/demo-1.tar.gz"),
+        ('<base href="../files/">', "https://example.com/simple/files/demo-1.tar.gz"),
         ('<base href="/files/">', "https://example.com/files/demo-1.tar.gz"),
         ('<base href="//files.example/">', "https://files.example/demo-1.tar.gz"),
         ('<base href="https://files.example/">', "https://files.example/demo-1.tar.gz"),
@@ -697,6 +697,10 @@ def test_parse_links__metadata_file_data(
         ),
         (
             '<base href=""><base href="https://other.example/">',
+            "https://example.com/simple/demo/demo-1.tar.gz",
+        ),
+        (
+            '<base href="http://[::1/"><base href="https://other.example/">',
             "https://example.com/simple/demo/demo-1.tar.gz",
         ),
     ],
