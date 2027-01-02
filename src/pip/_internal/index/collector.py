@@ -281,12 +281,18 @@ class HTMLLinkParser(HTMLParser):
         self.anchors: list[dict[str, str | None]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "base" and self.base_url is None:
-            href = self.get_href(attrs)
-            if href is not None:
-                self.base_url = href
-        elif tag == "a":
+        if tag == "a":
             self.anchors.append(dict(attrs))
+        elif tag == "base" and self.base_url is None:
+            href = self.get_href(attrs)
+            if href is None:
+                return
+
+            try:
+                self.base_url = urllib.parse.urljoin(self.url, href)
+            except ValueError:
+                # Only the first <base href> counts, even if its URL is invalid.
+                self.base_url = self.url
 
     def get_href(self, attrs: list[tuple[str, str | None]]) -> str | None:
         for name, value in attrs:
