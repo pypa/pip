@@ -483,6 +483,8 @@ def test_fetch_new_with_global_clean_filter(
     """
     Test that Git.fetch_new() succeeds when a global git clean filter
     modifies files on the default branch before checking out the target rev.
+
+    Regression test for https://github.com/pypa/pip/issues/7756.
     """
     repo_path = tmp_path / "repo"
     repo_path.mkdir()
