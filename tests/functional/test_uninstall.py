@@ -22,6 +22,7 @@ from tests.lib import (
     need_svn,
 )
 from tests.lib.local_repos import local_checkout, local_repo
+from tests.lib.wheel import make_wheel
 
 
 def test_basic_uninstall(script: PipTestEnvironment, data: TestData) -> None:
@@ -320,6 +321,27 @@ def test_uninstall_console_scripts(script: PipTestEnvironment) -> None:
             os.path.join("scratch", "discover", "build"),
         ],
     )
+
+
+def test_uninstall_scripts_differing_only_in_case(script: PipTestEnvironment) -> None:
+    wheel = make_wheel(
+        "sample",
+        "1.0",
+        extra_data_files={"scripts/Demo": "#!python\n"},
+        console_scripts=["demo = calendar:main"],
+    ).save_to_dir(script.scratch_path)
+    packaged = script.bin_path / "Demo"
+    generated = script.bin_path / f"demo{script.exe}"
+
+    script.pip("install", wheel)
+    assert packaged.exists()
+    assert generated.exists()
+
+    script.pip("uninstall", "-y", "sample")
+
+    assert not packaged.exists()
+    assert not generated.exists()
+    script.assert_not_installed("sample")
 
 
 def test_uninstall_console_scripts_uppercase_name(script: PipTestEnvironment) -> None:
