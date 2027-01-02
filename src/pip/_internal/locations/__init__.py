@@ -330,8 +330,13 @@ def get_scheme(
         # interpreter located in the source tree, not the install site. This
         # triggers special logic in sysconfig that's not present in distutils.
         # https://github.com/python/cpython/blob/8c21941ddaf/Lib/sysconfig.py#L178-L194
+        # ``check_home`` is ignored since Python 3.11 and removed in 3.15.
+        if sys.version_info < (3, 11):
+            is_python_build = sysconfig.is_python_build(check_home=True)
+        else:
+            is_python_build = sysconfig.is_python_build()
         skip_cpython_build = (
-            sysconfig.is_python_build(check_home=True)
+            is_python_build
             and not WINDOWS
             and k in ("headers", "include", "platinclude")
         )

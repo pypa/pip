@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import os
 import shutil
+import stat
 import sys
 import sysconfig
 from collections.abc import Callable, Generator, Iterable
@@ -255,17 +256,22 @@ class StashedUninstallPathSet:
             return os.path.join(save_dir.path, relpath)
         return save_dir.path
 
-    def stash(self, path: str) -> str:
-        """Move a path into temporary storage and return its new location."""
-        path_is_dir = os.path.isdir(path) and not os.path.islink(path)
-        if path_is_dir:
+    def stash(self, path: str) -> str | None:
+        """Move the source and return its backup path, or None if missing."""
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            # An earlier move may have removed this file under another name
+            # on a case-insensitive filesystem.
+            return None
+
+        if stat.S_ISDIR(mode):
             new_path = self._get_directory_stash(path)
+            if os.path.isdir(new_path):
+                # Remove the placeholder so shutil.move uses this exact path.
+                os.rmdir(new_path)
         else:
             new_path = self._get_file_stash(path)
-
-        if path_is_dir and os.path.isdir(new_path):
-            # Remove the empty placeholder so the directory moves to this exact path.
-            os.rmdir(new_path)
 
         parent = os.path.dirname(new_path)
         if not os.path.exists(parent):
@@ -287,6 +293,7 @@ class StashedUninstallPathSet:
             except OSError:
                 pass
 
+        logger.verbose("Removing file or directory %s", path)
         return new_path
 
     def commit(self) -> None:
@@ -435,7 +442,6 @@ class UninstallPathSet:
                 try:
                     for path in sorted(compact(for_rename)):
                         moved.stash(path)
-                        logger.verbose("Removing file or directory %s", path)
 
                     for pth in self._pth.values():
                         pth.remove()

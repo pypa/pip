@@ -151,7 +151,7 @@ def unzip_file(filename: str, location: str, flatten: bool = True) -> None:
                 ensure_dir(dir)
                 # Don't use read() to avoid allocating an arbitrarily large
                 # chunk of memory for the file's content
-                fp = zip.open(name)
+                fp = zip.open(info)
                 try:
                     with open(fn, "wb") as destfp:
                         shutil.copyfileobj(fp, destfp)

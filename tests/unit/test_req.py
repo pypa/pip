@@ -15,7 +15,7 @@ from unittest import mock
 import pytest
 
 from pip._vendor.packaging.markers import Marker
-from pip._vendor.packaging.requirements import Requirement
+from pip._vendor.packaging.requirements import InvalidRequirement, Requirement
 
 from pip._internal.build_env import (
     BuildIsolationMode,
@@ -842,13 +842,35 @@ class TestInstallRequirement:
         test_name = "-"
         with pytest.raises(InstallationError) as e:
             install_req_from_line(test_name)
-        err_msg = e.value.args[0]
-        assert err_msg.startswith(f"Invalid requirement: '{test_name}'")
+        assert e.value.args[0] == (
+            "Invalid requirement: "
+            "Expected package name at the start of dependency specifier\n"
+            "    -\n"
+            "    ^"
+        )
 
-    def test_requirement_file(self) -> None:
+    def test_invalid_requirement_without_source(self) -> None:
+        exc = InvalidRequirement("Invalid specifier: '>=1.0.*'")
+        with mock.patch(
+            "pip._internal.req.constructors.get_requirement", side_effect=exc
+        ):
+            with pytest.raises(InstallationError) as e:
+                install_req_from_line("foo>=1.0.*")
+        assert e.value.args[0] == (
+            "Invalid requirement: 'foo>=1.0.*': Invalid specifier: '>=1.0.*'"
+        )
+
+    @pytest.mark.parametrize(
+        "requirements",
+        [
+            pytest.param("pip\nsetuptools", id="plain"),
+            pytest.param("pip==1.0\\\n    ; python_version >= '3.8'\n", id="continued"),
+        ],
+    )
+    def test_requirement_file(self, requirements: str) -> None:
         req_file_path = os.path.join(self.tempdir, "test.txt")
         with open(req_file_path, "w") as req_file:
-            req_file.write("pip\nsetuptools")
+            req_file.write(requirements)
         with pytest.raises(InstallationError) as e:
             install_req_from_line(req_file_path)
         err_msg = e.value.args[0]
@@ -956,6 +978,44 @@ class TestInstallRequirement:
         assert extended.constraint == req.constraint
         assert extended.config_settings == req.config_settings
         assert extended.user_supplied == req.user_supplied
+
+    @pytest.mark.parametrize(
+        "inp, extras, dropped, extended",
+        [
+            (
+                "pkg @ https://example.com/x.whl ; os_name=='posix'",
+                {"ext"},
+                'pkg @ https://example.com/x.whl ; os_name == "posix"',
+                'pkg[ext] @ https://example.com/x.whl ; os_name == "posix"',
+            ),
+            (
+                "pkg [ext] == 1.0; python_version<='3.6'",
+                {"ext2"},
+                'pkg==1.0; python_version <= "3.6"',
+                'pkg[ext,ext2]==1.0; python_version <= "3.6"',
+            ),
+            (
+                "Foo_Bar.Baz[Ex_Tra]==1.0.0",
+                {"b.c"},
+                "Foo_Bar.Baz==1.0.0",
+                "Foo_Bar.Baz[Ex_Tra,b.c]==1.0.0",
+            ),
+            (
+                "pkg[a] @ git+https://example.com/r.git@main ; extra == 'Foo_Bar'",
+                {"Z"},
+                'pkg @ git+https://example.com/r.git@main ; extra == "foo-bar"',
+                'pkg[Z,a] @ git+https://example.com/r.git@main ; extra == "foo-bar"',
+            ),
+        ],
+    )
+    def test_install_req_change_extras_keeps_marker(
+        self, inp: str, extras: set[str], dropped: str, extended: str
+    ) -> None:
+        req = install_req_from_req_string(inp)
+        original = str(req.req)
+        assert str(install_req_drop_extras(req).req) == dropped
+        assert str(install_req_extend_extras(req, extras).req) == extended
+        assert str(req.req) == original
 
 
 @pytest.mark.parametrize(
