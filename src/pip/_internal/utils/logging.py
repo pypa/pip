@@ -5,6 +5,7 @@ import errno
 import logging
 import logging.handlers
 import os
+import re
 import sys
 import threading
 from collections.abc import Generator
@@ -29,7 +30,12 @@ from pip._vendor.rich.style import Style
 from pip._internal.utils._log import VERBOSE, getLogger
 from pip._internal.utils.compat import WINDOWS
 from pip._internal.utils.deprecation import DEPRECATION_MSG_PREFIX
-from pip._internal.utils.misc import StreamWrapper, ensure_dir, looks_like_ci
+from pip._internal.utils.misc import (
+    StreamWrapper,
+    ensure_dir,
+    looks_like_ci,
+    redact_netloc,
+)
 
 _log_state = threading.local()
 _stdout_console = None
@@ -251,6 +257,19 @@ class RichPipStreamHandler(RichHandler):
 
 
 class BetterRotatingFileHandler(logging.handlers.RotatingFileHandler):
+    _userinfo = re.compile(r"(?i)\b(https?|ftps?)://([^\s/?#]+@)")
+
+    @staticmethod
+    def _redact(match: re.Match[str]) -> str:
+        scheme, auth = match.groups()
+        # A token may be supplied as a username with an empty password.
+        masked = "****@" if auth.endswith(":@") else redact_netloc(auth)
+        return f"{scheme}://{masked}"
+
+    def format(self, record: logging.LogRecord) -> str:
+        # Only change the persisted copy, never the shared record.
+        return self._userinfo.sub(self._redact, super().format(record))
+
     def _open(self) -> TextIOWrapper:
         ensure_dir(os.path.dirname(self.baseFilename))
         return super()._open()

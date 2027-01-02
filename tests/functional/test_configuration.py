@@ -23,6 +23,28 @@ from tests.lib.configuration_helpers import ConfigurationMixin
 from tests.lib.venv import VirtualEnvironment
 
 
+@pytest.mark.parametrize(
+    ("auth", "expected"),
+    [
+        ("demo:sample-password", "demo:****"),
+        ("sample-token", "****"),
+        ("sample-token:", "****"),
+    ],
+)
+def test_config_file_log_redacts_auth(
+    script: PipTestEnvironment, tmp_path: Path, auth: str, expected: str
+) -> None:
+    log = tmp_path / "pip.log"
+    url = f"https://{auth}@example.invalid/simple"
+    script.environ["PIP_INDEX_URL"] = url
+    result = script.pip("config", "list", "--log", str(log))
+    assert "example.invalid/simple" in result.stdout
+    content = log.read_text(encoding="utf-8")
+    assert "sample-token" not in content
+    assert "sample-password" not in content
+    assert f"https://{expected}@example.invalid/simple" in content
+
+
 def get_configuration_files() -> dict[Kind, list[str]]:
     """Wrapper over pip._internal.configuration.get_configuration_files()."""
     if not WINDOWS:
