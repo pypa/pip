@@ -57,6 +57,7 @@ from pip._internal.utils.misc import (
     redact_auth_from_requirement,
 )
 from pip._internal.utils.packaging import get_requirement
+from pip._internal.utils.plugins import plugin_pre_download_hook
 from pip._internal.utils.temp_dir import TempDirectory
 from pip._internal.utils.unpacking import unpack_file
 from pip._internal.vcs import vcs
@@ -580,6 +581,7 @@ class RequirementPreparer:
         links_to_fully_download: dict[Link, InstallRequirement] = {}
         for req in partially_downloaded_reqs:
             assert req.link
+            plugin_pre_download_hook(req.link.url, req.link.filename, req.link.hash)
             links_to_fully_download[req.link] = req
 
         batch_download = self._download.batch(links_to_fully_download.keys(), temp_dir)
@@ -718,6 +720,7 @@ class RequirementPreparer:
         if link.is_existing_dir():
             local_file = None
         elif link.url not in self._downloaded:
+            plugin_pre_download_hook(link.url, link.filename, link.hash)
             try:
                 local_file = unpack_url(
                     link,

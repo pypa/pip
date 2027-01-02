@@ -10,6 +10,7 @@ import sys
 import tarfile
 import zipfile
 from collections.abc import Iterable
+from pathlib import Path
 from zipfile import ZipInfo
 
 from pip._internal.exceptions import InstallationError
@@ -20,6 +21,7 @@ from pip._internal.utils.filetypes import (
     ZIP_EXTENSIONS,
 )
 from pip._internal.utils.misc import ensure_dir
+from pip._internal.utils.plugins import plugin_pre_extract_hook
 
 logger = logging.getLogger(__name__)
 
@@ -371,6 +373,7 @@ def unpack_file(
     (unambiguous matches only).
     """
     filename = os.path.realpath(filename)
+    plugin_pre_extract_hook(Path(filename))
     zip_flatten = not filename.endswith(".whl")
 
     def _unzip() -> None:

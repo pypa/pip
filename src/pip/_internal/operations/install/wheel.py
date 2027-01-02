@@ -44,6 +44,7 @@ from pip._internal.models.direct_url import DIRECT_URL_METADATA_NAME, DirectUrl
 from pip._internal.models.scheme import SCHEME_KEYS, Scheme
 from pip._internal.utils.filesystem import adjacent_tmp_file, replace
 from pip._internal.utils.misc import StreamWrapper, ensure_dir, hash_file, partition
+from pip._internal.utils.plugins import plugin_pre_extract_hook
 from pip._internal.utils.unpacking import (
     current_umask,
     is_within_directory,
@@ -894,6 +895,7 @@ def install_wheel(
     *,
     rollback_on_error: bool = False,
 ) -> None:
+    plugin_pre_extract_hook(Path(wheel_path))
     with ZipFile(wheel_path, allowZip64=True) as z:
         with (
             req_error_context(req_description),
